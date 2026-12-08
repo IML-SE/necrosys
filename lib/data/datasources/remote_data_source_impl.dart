@@ -236,6 +236,7 @@ class RemoteDataSourceImpl implements IRemoteDataSource {
     required String evidenciaUuid,
     required String hash,
     required String filePath,
+    String? descricao,
   }) async {
     try {
       final Map<String, dynamic> formDataMap = {
@@ -248,6 +249,8 @@ class RemoteDataSourceImpl implements IRemoteDataSource {
         'salt_base64': '',
         'chave_cifrada_base64': '',
         'tipo': achadoUuid == null ? 'GERAL' : 'ACHADO',
+        if (descricao != null && descricao.trim().isNotEmpty)
+          'descricao': descricao.trim(),
         'item_file': await MultipartFile.fromFile(
           filePath,
           filename: p.basename(filePath),

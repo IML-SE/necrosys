@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:uuid/uuid.dart';
+import 'package:croqui_forense_mvp/core/utils/storage_path_helper.dart';
 
 /// Entidade central que representa uma lesão, orifício ou vestígio anatômico mapeado no croqui pericial.
 ///
@@ -345,6 +346,13 @@ class Achado {
 
   /// Converte o [Achado] no payload de sincronização REST formatado para envio (push) à API central.
   Map<String, dynamic> toSyncMap() {
+    final sanitizedDados = Map<String, dynamic>.from(dadosPreenchidos);
+    final rawPhoto = sanitizedDados['photo_path']?.toString();
+    if (rawPhoto != null && StoragePathHelper.isLocalFilePath(rawPhoto)) {
+      sanitizedDados.remove('photo_path');
+    }
+    sanitizedDados.remove('_photo_removed');
+
     return {
       'uuid': uuid,
       'caso_uuid': casoUuid,
@@ -355,7 +363,7 @@ class Achado {
       'numero_sequencial': numeroSequencial,
       'pos_x': posX.toDouble(),
       'pos_y': posY.toDouble(),
-      'dados_preenchidos_json': dadosPreenchidos,
+      'dados_preenchidos_json': sanitizedDados,
       'observacoes_texto': observacoesTexto,
       'tamanho': tamanho,
       'vista_anatomica': vistaAnatomica,

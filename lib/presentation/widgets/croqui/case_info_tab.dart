@@ -661,7 +661,11 @@ class _CaseInfoTabState extends State<CaseInfoTab> {
                     padding: const EdgeInsets.only(right: 8),
                     child: EvidenciaFotoCard(
                       key: ValueKey(ev.uuid),
-                      path: ev.caminhoArquivoEncriptado ?? '',
+                      path:
+                          ev.caminhoArquivoEncriptado ??
+                          ev.urlStorage ??
+                          ev.chaveStorage ??
+                          '',
                       evidenciaUuid: ev.uuid,
                       descricao: ev.descricao,
                       readOnly: readOnly,

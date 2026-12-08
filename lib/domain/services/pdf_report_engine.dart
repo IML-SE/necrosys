@@ -113,7 +113,10 @@ class PdfReportEngine implements IPdfReportEngine {
     final perito = _obterPeritoPadrao(caso, options.perito);
     final examesModel = options.examesModel ?? caso.exames;
     var evidenciasGerais =
-        options.evidenciasGerais ?? caso.evidenciasMultimidia;
+        options.evidenciasGerais ??
+        caso.evidenciasMultimidia
+            .where((e) => e.tipo == 'GERAL' && !e.removido)
+            .toList();
 
     // Se tivermos o IMediaStorageService, asseguramos que todas as fotos necessárias
     // estejam baixadas no disco local antes de delegar para o Isolate de compilação.
@@ -124,6 +127,7 @@ class PdfReportEngine implements IPdfReportEngine {
         final file = await _mediaStorageService.getLocalMediaFile(
           localPath: ev.caminhoArquivoEncriptado,
           evidenciaUuid: ev.uuid,
+          fallbackUrl: ev.urlStorage,
         );
         if (file != null && file.existsSync()) {
           evidenciasAtualizadas.add(
@@ -157,6 +161,7 @@ class PdfReportEngine implements IPdfReportEngine {
         final file = await _mediaStorageService.getLocalMediaFile(
           localPath: path ?? evAchado?.caminhoArquivoEncriptado,
           evidenciaUuid: evAchado?.uuid,
+          fallbackUrl: evAchado?.urlStorage,
         );
         if (file != null && file.existsSync()) {
           final novosDados = Map<String, dynamic>.from(a.dadosPreenchidos);

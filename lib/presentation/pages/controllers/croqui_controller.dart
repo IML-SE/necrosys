@@ -80,6 +80,7 @@ class CroquiController extends ChangeNotifier {
   List<ExameSolicitadoModel> examesSolicitadosModel = [];
   List<AtnModel> atns = [];
   bool isLoading = false;
+  bool _reloadPending = false;
   final bool _isExporting = false;
   bool get isExporting => _isExporting;
 
@@ -208,33 +209,42 @@ class CroquiController extends ChangeNotifier {
   ///
   /// **Atenção: roda na UI thread.**
   Future<void> _loadAchados() async {
-    if (isLoading || _isDisposed) return;
+    if (_isDisposed) return;
+    if (isLoading) {
+      _reloadPending = true;
+      return;
+    }
     isLoading = true;
     if (!_isDisposed) notifyListeners();
     try {
-      achados = await _achadoService.listarAchados(casoAtual.uuid);
-      evidenciasGerais = await _caseService.getEvidenciasGerais(casoAtual.uuid);
-      final todasEvidencias = await _caseService.getEvidenciasPorCaso(
-        casoAtual.uuid,
-      );
-      casoAtual = casoAtual.copyWith(evidenciasMultimidia: todasEvidencias);
-      examesSolicitados = await _caseService.getExamesSolicitados(
-        casoAtual.uuid,
-      );
-      examesSolicitadosModel = await _caseService.getExamesPorCaso(
-        casoAtual.uuid,
-      );
-      final casoPersistido = await _caseService.buscarCasoPorUuid(
-        casoAtual.uuid,
-      );
-      casoAtual = casoAtual.copyWith(
-        exames: examesSolicitadosModel,
-        balisticas:
-            (casoPersistido != null && casoPersistido.balisticas.isNotEmpty)
-            ? casoPersistido.balisticas
-            : casoAtual.balisticas,
-      );
-      atns = await _atnRepository.getAtns();
+      do {
+        _reloadPending = false;
+        achados = await _achadoService.listarAchados(casoAtual.uuid);
+        evidenciasGerais = await _caseService.getEvidenciasGerais(
+          casoAtual.uuid,
+        );
+        final todasEvidencias = await _caseService.getEvidenciasPorCaso(
+          casoAtual.uuid,
+        );
+        casoAtual = casoAtual.copyWith(evidenciasMultimidia: todasEvidencias);
+        examesSolicitados = await _caseService.getExamesSolicitados(
+          casoAtual.uuid,
+        );
+        examesSolicitadosModel = await _caseService.getExamesPorCaso(
+          casoAtual.uuid,
+        );
+        final casoPersistido = await _caseService.buscarCasoPorUuid(
+          casoAtual.uuid,
+        );
+        casoAtual = casoAtual.copyWith(
+          exames: examesSolicitadosModel,
+          balisticas:
+              (casoPersistido != null && casoPersistido.balisticas.isNotEmpty)
+              ? casoPersistido.balisticas
+              : casoAtual.balisticas,
+        );
+        atns = await _atnRepository.getAtns();
+      } while (_reloadPending && !_isDisposed);
     } finally {
       isLoading = false;
       if (!_isDisposed) notifyListeners();
@@ -423,23 +433,9 @@ class CroquiController extends ChangeNotifier {
       final String? comentarioAdicional = result['comentarioAdicional']
           ?.toString();
 
-      String? finalPhotoPath = result['photoPath'];
-      if (finalPhotoPath != null &&
-          !finalPhotoPath.startsWith('http://') &&
-          !finalPhotoPath.startsWith('https://')) {
-        final String existingUuid = finalPhotoPath
-            .split('/')
-            .last
-            .split('\\')
-            .last
-            .replaceAll('.jpg', '')
-            .replaceAll('.png', '');
-        final File compressedFile = await ImageHelper.compressImage(
-          File(finalPhotoPath),
-          existingUuid,
-        );
-        finalPhotoPath = compressedFile.path;
-      }
+      final String? finalPhotoPath = await _comprimirFotoSeNecessario(
+        result['photoPath']?.toString(),
+      );
 
       final Map<String, dynamic> dadosExtras = {
         'view': viewType,
@@ -585,26 +581,13 @@ class CroquiController extends ChangeNotifier {
       final String? comentarioAdicional = result['comentarioAdicional']
           ?.toString();
 
-      String? finalPhotoPath = result['photoPath'];
-      String? oldPhotoPath = achado.dadosPreenchidos['photo_path'];
-
-      if (finalPhotoPath != null &&
-          finalPhotoPath != oldPhotoPath &&
-          !finalPhotoPath.startsWith('http://') &&
-          !finalPhotoPath.startsWith('https://')) {
-        final String existingUuid = finalPhotoPath
-            .split('/')
-            .last
-            .split('\\')
-            .last
-            .replaceAll('.jpg', '')
-            .replaceAll('.png', '');
-        final File compressedFile = await ImageHelper.compressImage(
-          File(finalPhotoPath),
-          existingUuid,
-        );
-        finalPhotoPath = compressedFile.path;
-      }
+      final String? rawPhotoPath = result['photoPath']?.toString();
+      final String? oldPhotoPath = achado.dadosPreenchidos['photo_path']
+          ?.toString();
+      final String? finalPhotoPath =
+          (rawPhotoPath != null && rawPhotoPath != oldPhotoPath)
+          ? await _comprimirFotoSeNecessario(rawPhotoPath)
+          : rawPhotoPath;
 
       if (!context.mounted) return;
 
@@ -615,6 +598,11 @@ class CroquiController extends ChangeNotifier {
       novosDados['size'] = size;
       novosDados['depth'] = depth;
       novosDados['photo_path'] = finalPhotoPath;
+      if (result['photoRemoved'] == true && finalPhotoPath == null) {
+        novosDados['_photo_removed'] = true;
+      } else {
+        novosDados.remove('_photo_removed');
+      }
       novosDados['is_interno'] = isInterno;
       if (result['dados_dinamicos_json'] is Map) {
         novosDados['dados_dinamicos_json'] = result['dados_dinamicos_json'];
@@ -1230,6 +1218,23 @@ class CroquiController extends ChangeNotifier {
     return partId.replaceAll('_', ' ').toUpperCase();
   }
 
+  /// Comprime um arquivo de imagem local apenas se ele ainda não tiver sido processado para `/evidencias/`.
+  Future<String?> _comprimirFotoSeNecessario(String? photoPath) async {
+    if (photoPath == null ||
+        photoPath.isEmpty ||
+        photoPath.startsWith('http://') ||
+        photoPath.startsWith('https://') ||
+        photoPath.replaceAll('\\', '/').contains('/evidencias/')) {
+      return photoPath;
+    }
+    final String existingUuid = extractValidUuidOrGenerate(photoPath);
+    final File compressedFile = await ImageHelper.compressImage(
+      File(photoPath),
+      existingUuid,
+    );
+    return compressedFile.path;
+  }
+
   /// Adiciona uma fotografia geral de necropsia ([EvidenciaMultimidia]) ao caso.
   Future<void> adicionarFotoGeral(String path) async {
     final ev = EvidenciaMultimidia.novo(
@@ -1320,8 +1325,11 @@ class CroquiController extends ChangeNotifier {
   Future<void> salvarDescricaoFotoGeral(String uuid, String descricao) async {
     final index = evidenciasGerais.indexWhere((e) => e.uuid == uuid);
     if (index != -1) {
-      final evAtualizada = evidenciasGerais[index].copyWith(
+      final atual = evidenciasGerais[index];
+      final evAtualizada = atual.copyWith(
         descricao: descricao,
+        versao: atual.versao + 1,
+        atualizadoEm: DateTime.now().toUtc(),
       );
       await _caseService.salvarEvidenciaGeral(evAtualizada);
       await _loadAchados();

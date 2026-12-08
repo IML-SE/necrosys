@@ -1,4 +1,30 @@
+import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
+
+final RegExp _canonicalUuidRegex = RegExp(
+  r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+);
+
+/// Verifica se [value] é um UUID canônico válido (36 caracteres hexadecimais com hifens).
+bool isValidUuid(String? value) {
+  if (value == null || value.trim().isEmpty) return false;
+  return _canonicalUuidRegex.hasMatch(value.trim());
+}
+
+/// Extrai o nome base sem extensão de [filePath] caso seja um UUID canônico válido;
+/// caso contrário, gera um novo UUID v4.
+String extractValidUuidOrGenerate(String? filePath) {
+  if (filePath != null &&
+      filePath.trim().isNotEmpty &&
+      !filePath.trim().startsWith('http://') &&
+      !filePath.trim().startsWith('https://')) {
+    final candidate = p.basenameWithoutExtension(filePath.trim());
+    if (isValidUuid(candidate)) {
+      return candidate.toLowerCase();
+    }
+  }
+  return const Uuid().v4();
+}
 
 /// Gera um UUID determinístico com a mesma representação V4 usada pelo app.
 String deterministicUuidV4(String namespace, String name) {

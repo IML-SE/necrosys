@@ -1,9 +1,10 @@
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
 import 'package:croqui_forense_mvp/data/local/database_helper.dart';
 import 'package:croqui_forense_mvp/data/models/achado_model.dart';
+import 'package:croqui_forense_mvp/core/utils/storage_path_helper.dart';
 import 'package:croqui_forense_mvp/core/utils/uuid_helper.dart';
-import 'package:path/path.dart' as p;
 
 /// Repositório especializado na persistência relacional de lesões corporais e achados periciais ([Achado]) no SQLite criptografado (SQLCipher).
 ///
@@ -162,31 +163,55 @@ class AchadoRepository {
   ///
   /// - Se a foto for removida do achado, marca o registro correspondente como `removido = 1`.
   /// - Se for uma foto inédita, insere o registro com `foto_sincronizada = 0`.
-  /// - Se o caminho físico foi alterado, atualiza o registro e redefine a sincronização pendente.
+  /// - Se o caminho físico foi alterado por um novo arquivo local, gera novo UUID e redefine a sincronização pendente.
   Future<void> _garantirEvidencia(DatabaseExecutor db, Achado achado) async {
-    final photo = achado.photoPath;
-    if (photo == null || photo.isEmpty) {
-      await db.update(
-        'evidencias_multimidia',
-        {
-          'removido': 1,
-          'atualizado_em': DateTime.now().toUtc().toIso8601String(),
-        },
-        where: 'achado_uuid = ?',
-        whereArgs: [achado.uuid],
-      );
-      await _marcarCasoPendenteSync(db, achado.casoUuid);
-      return;
-    }
+    final photo = achado.photoPath?.trim();
+    final bool explicitlyRemoved =
+        achado.dadosPreenchidos['_photo_removed'] == true;
+    final nowIso = DateTime.now().toUtc().toIso8601String();
 
     final List<Map<String, dynamic>> rows = await db.query(
       'evidencias_multimidia',
       where: 'achado_uuid = ?',
       whereArgs: [achado.uuid],
+      orderBy: 'removido ASC, criado_em DESC',
     );
 
+    if (photo == null || photo.isEmpty) {
+      if (rows.isEmpty) return;
+      final existing = rows.first;
+      final existingLocalPath = existing['caminho_arquivo_encriptado']
+          ?.toString();
+      final bool isRemoteOnlySynced =
+          (existingLocalPath == null || existingLocalPath.trim().isEmpty) &&
+          existing['foto_sincronizada'] == 1 &&
+          (existing['chave_storage'] != null ||
+              existing['url_storage'] != null);
+
+      if (isRemoteOnlySynced && !explicitlyRemoved) {
+        return;
+      }
+
+      await db.rawUpdate(
+        '''
+        UPDATE evidencias_multimidia
+           SET removido = 1,
+               versao = COALESCE(versao, 1) + 1,
+               atualizado_em = ?
+         WHERE achado_uuid = ?
+           AND removido = 0
+        ''',
+        [nowIso, achado.uuid],
+      );
+      await _marcarCasoPendenteSync(db, achado.casoUuid);
+      return;
+    }
+
+    final bool isRemoteOrForeignPath =
+        StoragePathHelper.isRemoteKeyOrUrl(photo) || !File(photo).existsSync();
+
     if (rows.isEmpty) {
-      final derivedUuid = p.basenameWithoutExtension(photo);
+      final derivedUuid = extractValidUuidOrGenerate(photo);
       await db.insert('evidencias_multimidia', {
         'uuid': derivedUuid,
         'caso_uuid': achado.casoUuid,
@@ -196,28 +221,76 @@ class AchadoRepository {
         'foto_sincronizada': 0,
         'removido': 0,
         'versao': 1,
-        'criado_em': DateTime.now().toUtc().toIso8601String(),
-      });
+        'criado_em': nowIso,
+        'atualizado_em': nowIso,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
       await _marcarCasoPendenteSync(db, achado.casoUuid);
     } else {
       final existing = rows.first;
+      final existingUuid = existing['uuid']?.toString() ?? '';
       final existingPath = existing['caminho_arquivo_encriptado']?.toString();
       final wasRemoved = existing['removido'] == 1;
+      final wasSynced = existing['foto_sincronizada'] == 1;
+      final int existingVersao = (existing['versao'] as int?) ?? 1;
+
+      if (wasSynced && !wasRemoved && isRemoteOrForeignPath) {
+        return;
+      }
 
       if (existingPath != photo || wasRemoved) {
-        await db.update(
-          'evidencias_multimidia',
-          {
+        final newUuid = extractValidUuidOrGenerate(photo);
+
+        if (existingPath != photo &&
+            existingUuid.isNotEmpty &&
+            existingUuid != newUuid) {
+          await db.update(
+            'evidencias_multimidia',
+            {
+              'removido': 1,
+              'substituida_por': newUuid,
+              'versao': existingVersao + 1,
+              'atualizado_em': nowIso,
+            },
+            where: 'uuid = ?',
+            whereArgs: [existingUuid],
+          );
+          await db.insert('evidencias_multimidia', {
+            'uuid': newUuid,
+            'caso_uuid': achado.casoUuid,
+            'achado_uuid': achado.uuid,
+            'tipo': 'ACHADO',
             'caminho_arquivo_encriptado': photo,
+            'chave_storage': null,
+            'url_storage': null,
+            'hash_arquivo': null,
+            'foto_sincronizada': 0,
             'removido': 0,
-            'foto_sincronizada': existingPath == photo
-                ? existing['foto_sincronizada']
-                : 0,
-            'atualizado_em': DateTime.now().toUtc().toIso8601String(),
-          },
-          where: 'achado_uuid = ?',
-          whereArgs: [achado.uuid],
-        );
+            'versao': 1,
+            'criado_em': nowIso,
+            'atualizado_em': nowIso,
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
+        } else {
+          await db.update(
+            'evidencias_multimidia',
+            {
+              'uuid': existingPath == photo && existingUuid.isNotEmpty
+                  ? existingUuid
+                  : newUuid,
+              'caminho_arquivo_encriptado': photo,
+              if (existingPath != photo) 'chave_storage': null,
+              if (existingPath != photo) 'url_storage': null,
+              if (existingPath != photo) 'hash_arquivo': null,
+              'removido': 0,
+              'foto_sincronizada': existingPath == photo
+                  ? existing['foto_sincronizada']
+                  : 0,
+              'versao': existingVersao + 1,
+              'atualizado_em': nowIso,
+            },
+            where: existingUuid.isNotEmpty ? 'uuid = ?' : 'achado_uuid = ?',
+            whereArgs: [existingUuid.isNotEmpty ? existingUuid : achado.uuid],
+          );
+        }
         await _marcarCasoPendenteSync(db, achado.casoUuid);
       }
     }
