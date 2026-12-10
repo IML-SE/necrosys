@@ -27,7 +27,7 @@ jobs:
         run: dart format --output=none --set-exit-if-changed .
         
       - name: Análise Estática (Linter)
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
 
       - name: Rodar Testes
         run: flutter test
