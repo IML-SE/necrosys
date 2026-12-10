@@ -610,7 +610,29 @@ class SyncService {
         }
 
         try {
-          await _repository.upsertCasoTransaction(payload);
+          final statusRemoto = payload.caso.status;
+          final dataLimiteExpurgo = DateTime.now().toUtc().subtract(
+            const Duration(days: 15),
+          );
+          final atualizadoEmRemoto =
+              payload.caso.atualizadoEm ??
+              DateTime.tryParse(
+                payload.rawJson['atualizado_em']?.toString() ?? '',
+              );
+          final bool ehFinalizadoAntigo =
+              (statusRemoto == StatusCaso.finalizado ||
+                  statusRemoto == StatusCaso.sincronizado) &&
+              atualizadoEmRemoto != null &&
+              atualizadoEmRemoto.toUtc().isBefore(dataLimiteExpurgo);
+
+          if (ehFinalizadoAntigo) {
+            debugPrint(
+              '[SyncService] Caso finalizado antigo ($casoUuid, atualizado_em=$atualizadoEmRemoto) ignorado no Pull (fora da janela de retenção de 15 dias).',
+            );
+          } else {
+            await _repository.upsertCasoTransaction(payload);
+          }
+
           final atualizadoEm = payload.rawJson['atualizado_em']?.toString();
           if (atualizadoEm != null && atualizadoEm.isNotEmpty) {
             final parsedNovo = DateTime.tryParse(atualizadoEm);

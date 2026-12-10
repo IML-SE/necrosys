@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
 import 'package:croqui_forense_mvp/data/local/database_helper.dart';
 import 'package:croqui_forense_mvp/data/models/caso_model.dart';
@@ -1619,7 +1620,18 @@ class CasoRepository implements ISyncRepository {
   Map<String, dynamic> _decodeJson(String raw) {
     try {
       return Map<String, dynamic>.from((jsonDecode(raw) as Map?) ?? {});
-    } catch (_) {
+    } catch (e, stackTrace) {
+      debugPrint(
+        '[CasoRepository] ❌ JSON corrompido ao decodificar registro (tamanho=${raw.length}): $e',
+      );
+      Sentry.captureException(
+        e,
+        stackTrace: stackTrace,
+        withScope: (scope) {
+          scope.setTag('layer', 'CasoRepository._decodeJson');
+          scope.setContexts('json_metadata', {'raw_length': raw.length});
+        },
+      );
       return {};
     }
   }

@@ -58,18 +58,19 @@ void main() {
     test(
       'Ignora upsert de caso remoto bloqueado em edição ativa e processa os demais',
       () async {
+        final agoraIso = DateTime.now().toUtc().toIso8601String();
         final casoAtivoJson = {
           'uuid': 'caso-em-edicao-ativa',
           'numero_requisicao': 'REQ-101',
           'status': 'EM_ANDAMENTO',
-          'atualizado_em': '2026-10-06T12:00:00Z',
+          'atualizado_em': agoraIso,
         };
 
         final casoLivreJson = {
           'uuid': 'caso-livre',
           'numero_requisicao': 'REQ-102',
           'status': 'FINALIZADO',
-          'atualizado_em': '2026-10-06T11:00:00Z',
+          'atualizado_em': agoraIso,
         };
 
         // Bloqueia o primeiro caso simulando a tela do Croqui aberta

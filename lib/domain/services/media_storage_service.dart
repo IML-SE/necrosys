@@ -50,14 +50,17 @@ class MediaStorageService implements IMediaStorageService {
   final ApiClient? _apiClient;
   final DatabaseHelper? _dbHelper;
   final Directory? _baseDirectoryOverride;
+  final Dio? _externalDio;
 
   MediaStorageService({
     ApiClient? apiClient,
     DatabaseHelper? dbHelper,
     Directory? baseDirectoryOverride,
+    Dio? externalDio,
   }) : _apiClient = apiClient,
        _dbHelper = dbHelper,
-       _baseDirectoryOverride = baseDirectoryOverride;
+       _baseDirectoryOverride = baseDirectoryOverride,
+       _externalDio = externalDio;
 
   Future<Directory> _getEvidenciasDirectory() async {
     if (_baseDirectoryOverride != null) {
@@ -225,7 +228,9 @@ class MediaStorageService implements IMediaStorageService {
       }
 
       // Evita vazar Authorization: Bearer <jwt> para URLs pré-assinadas externas (S3/Supabase).
-      final dio = isExternalAbsoluteUrl ? Dio() : (_apiClient?.dio ?? Dio());
+      final dio = isExternalAbsoluteUrl
+          ? (_externalDio ?? Dio())
+          : (_apiClient?.dio ?? Dio());
 
       final response = await dio.get<List<int>>(
         fullUrl,

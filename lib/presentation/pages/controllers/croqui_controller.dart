@@ -238,8 +238,7 @@ class CroquiController extends ChangeNotifier {
         );
         casoAtual = casoAtual.copyWith(
           exames: examesSolicitadosModel,
-          balisticas:
-              (casoPersistido != null && casoPersistido.balisticas.isNotEmpty)
+          balisticas: casoPersistido != null
               ? casoPersistido.balisticas
               : casoAtual.balisticas,
         );
@@ -608,20 +607,32 @@ class CroquiController extends ChangeNotifier {
         novosDados['dados_dinamicos_json'] = result['dados_dinamicos_json'];
       }
 
-      final achadoAtualizado = achado.copyWith(
+      // Constrói diretamente em vez de copyWith para permitir limpar (null)
+      // campos opcionais como tipoFerimento, tipoObjeto, comentarioAdicional e achadoRelacionadoUuid.
+      final achadoAtualizado = Achado(
+        uuid: achado.uuid,
+        casoUuid: achado.casoUuid,
+        diagramaCasoUuid: achado.diagramaCasoUuid,
+        diagramaNome: achado.diagramaNome,
         tipoAchadoId: tipoLesaoId,
         achadoRelacionadoUuid: achadoRelacionadoUuid,
+        numeroSequencial: achado.numeroSequencial,
+        posX: achado.posX,
+        posY: achado.posY,
         isInterno: isInterno,
         dadosPreenchidos: novosDados,
         observacoesTexto: description,
+        removido: achado.removido,
         versao: achado.versao + 1,
+        criadoEm: achado.criadoEm,
         atualizadoEm: DateTime.now(),
+        deviceId: achado.deviceId,
         tamanho: size,
         vistaAnatomica: achado.vistaAnatomica,
         localAnatomico: localNome,
         tipoFerimento: tipoFerimento,
-        tipoObjeto: tipoObjeto,
         numeroLacre: null,
+        tipoObjeto: tipoObjeto,
         comentarioAdicional: comentarioAdicional,
       );
 
@@ -685,8 +696,8 @@ class CroquiController extends ChangeNotifier {
 
       try {
         await _achadoService.atualizarAchado(achadoAtualizado);
-        await _loadAchados();
         await _bumpRootVersion();
+        await _loadAchados();
         _snack("Achado atualizado!");
       } catch (e) {
         _snack("Erro ao atualizar: $e", color: Colors.red);
@@ -704,15 +715,29 @@ class CroquiController extends ChangeNotifier {
     if (isReadOnly) return;
 
     List<BalisticaModel> novasBalisticas = List.from(casoAtual.balisticas);
-    final String balisticaId = deterministicUuidV5(uuid, 'balistica');
-    novasBalisticas.removeWhere((b) => b.id == balisticaId);
+    final balisticaIdLower = deterministicUuidV5(
+      uuid,
+      'balistica',
+    ).toLowerCase();
+    final legacyBalisticaIdLower = deterministicUuidV4(
+      uuid,
+      'balistica',
+    ).toLowerCase();
+    final achadoUuidLower = uuid.trim().toLowerCase();
+    novasBalisticas.removeWhere((b) {
+      final bId = b.id.trim().toLowerCase();
+      final bAchado = b.achadoUuid?.trim().toLowerCase();
+      return bId == balisticaIdLower ||
+          bId == legacyBalisticaIdLower ||
+          bAchado == achadoUuidLower;
+    });
 
     casoAtual = casoAtual.copyWith(balisticas: novasBalisticas);
 
     try {
       await _achadoService.removerAchado(uuid);
-      await _loadAchados();
       await _bumpRootVersion();
+      await _loadAchados();
       _snack("Achado removido.");
     } catch (e) {
       _snack("Erro ao deletar", color: Colors.red);
@@ -727,11 +752,23 @@ class CroquiController extends ChangeNotifier {
   ) async {
     if (isReadOnly) return;
 
-    final String balisticaId = deterministicUuidV5(achado.uuid, 'balistica');
+    final balisticaIdLower = deterministicUuidV5(
+      achado.uuid,
+      'balistica',
+    ).toLowerCase();
+    final legacyBalisticaIdLower = deterministicUuidV4(
+      achado.uuid,
+      'balistica',
+    ).toLowerCase();
+    final achadoUuidLower = achado.uuid.trim().toLowerCase();
     List<BalisticaModel> novasBalisticas = List.from(casoAtual.balisticas);
-    novasBalisticas.removeWhere(
-      (b) => b.id == balisticaId || b.achadoUuid == achado.uuid,
-    );
+    novasBalisticas.removeWhere((b) {
+      final bId = b.id.trim().toLowerCase();
+      final bAchado = b.achadoUuid?.trim().toLowerCase();
+      return bId == balisticaIdLower ||
+          bId == legacyBalisticaIdLower ||
+          bAchado == achadoUuidLower;
+    });
     casoAtual = casoAtual.copyWith(balisticas: novasBalisticas);
 
     final achadoAtualizado = Achado(

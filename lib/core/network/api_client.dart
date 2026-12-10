@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:sentry_dio/sentry_dio.dart';
@@ -6,12 +7,19 @@ import 'package:flutter/foundation.dart';
 import 'package:croqui_forense_mvp/core/security/key_storage_interface.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
-final String _kBaseUrl =
-    dotenv.env['API_BASE_URL'] ?? 'http://192.168.15.88:8000/api/v1/';
+String _envOrDefault(String key, String fallback) {
+  if (!dotenv.isInitialized) return fallback;
+  return dotenv.env[key] ?? fallback;
+}
+
+final String _kBaseUrl = _envOrDefault(
+  'API_BASE_URL',
+  'http://192.168.15.88:8000/api/v1/',
+);
 final int _kConnectTimeoutSec =
-    int.tryParse(dotenv.env['API_CONNECT_TIMEOUT_SEC'] ?? '') ?? 4;
+    int.tryParse(_envOrDefault('API_CONNECT_TIMEOUT_SEC', '')) ?? 4;
 final int _kDataTimeoutSec =
-    int.tryParse(dotenv.env['API_DATA_TIMEOUT_SEC'] ?? '') ?? 15;
+    int.tryParse(_envOrDefault('API_DATA_TIMEOUT_SEC', '')) ?? 15;
 final Duration _kConnectTimeout = Duration(seconds: _kConnectTimeoutSec);
 final Duration _kDataTimeout = Duration(seconds: _kDataTimeoutSec);
 
@@ -21,6 +29,77 @@ class SessionExpiredException implements Exception {
 }
 
 // TODO (Next Sprint): Adicionar Interceptor de Retry com Exponential Backoff (ex: pacote retry) para blindar requisi��es contra flutua��es de rede transientes (SocketException, 502).
+/// Interceptor de retentativa automática com backoff exponencial para falhas transitórias de rede.
+///
+/// Retenta apenas erros de transporte (`connectionTimeout`, `sendTimeout`, `receiveTimeout`,
+/// `connectionError`, `SocketException`) e códigos HTTP `502`, `503`, `504`.
+/// Clona payloads `FormData` antes de reenviar e ignora rotas de autenticação,
+/// requisições canceladas ou marcadas com `extra['disableRetry'] == true`.
+class RetryInterceptor extends Interceptor {
+  static const Set<int> _retryableStatusCodes = {502, 503, 504};
+
+  final Dio _dio;
+  final int maxRetries;
+  final Duration baseDelay;
+  final Future<void> Function(Duration delay) _delayFn;
+
+  RetryInterceptor(
+    this._dio, {
+    this.maxRetries = 3,
+    this.baseDelay = const Duration(milliseconds: 500),
+    Future<void> Function(Duration delay)? delayFn,
+  }) : _delayFn = delayFn ?? Future<void>.delayed;
+
+  bool _shouldRetry(DioException err) {
+    if (err.requestOptions.extra['disableRetry'] == true) return false;
+    if (err.type == DioExceptionType.cancel) return false;
+
+    final path = err.requestOptions.path;
+    if (path.contains('auth/login') || path.contains('auth/refresh')) {
+      return false;
+    }
+
+    if (err.type == DioExceptionType.connectionTimeout ||
+        err.type == DioExceptionType.sendTimeout ||
+        err.type == DioExceptionType.receiveTimeout ||
+        err.type == DioExceptionType.connectionError) {
+      return true;
+    }
+
+    if (err.error is SocketException) return true;
+
+    final statusCode = err.response?.statusCode;
+    return statusCode != null && _retryableStatusCodes.contains(statusCode);
+  }
+
+  @override
+  Future<void> onError(
+    DioException err,
+    ErrorInterceptorHandler handler,
+  ) async {
+    final attempt = (err.requestOptions.extra['retryCount'] as int?) ?? 0;
+    if (attempt >= maxRetries || !_shouldRetry(err)) {
+      return handler.next(err);
+    }
+
+    final delay = baseDelay * (1 << attempt);
+    await _delayFn(delay);
+
+    final opts = err.requestOptions;
+    opts.extra['retryCount'] = attempt + 1;
+    if (opts.data is FormData) {
+      opts.data = (opts.data as FormData).clone();
+    }
+
+    try {
+      final response = await _dio.fetch<dynamic>(opts);
+      return handler.resolve(response);
+    } on DioException catch (retryErr) {
+      return handler.next(retryErr);
+    }
+  }
+}
+
 class AuthInterceptor extends QueuedInterceptor {
   final KeyStorageInterface _keyStorage;
   final Dio _dio;
@@ -297,6 +376,7 @@ class ApiClient {
 
   void _configureInterceptors() {
     dio.interceptors.addAll([
+      RetryInterceptor(dio),
       AuthInterceptor(
         _keyStorage,
         dio,

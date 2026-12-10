@@ -243,17 +243,8 @@ class AchadoRepository {
         if (existingPath != photo &&
             existingUuid.isNotEmpty &&
             existingUuid != newUuid) {
-          await db.update(
-            'evidencias_multimidia',
-            {
-              'removido': 1,
-              'substituida_por': newUuid,
-              'versao': existingVersao + 1,
-              'atualizado_em': nowIso,
-            },
-            where: 'uuid = ?',
-            whereArgs: [existingUuid],
-          );
+          // Insere primeiro o novo registro para satisfazer a FK
+          // `FOREIGN KEY (substituida_por) REFERENCES evidencias_multimidia(uuid)`.
           await db.insert('evidencias_multimidia', {
             'uuid': newUuid,
             'caso_uuid': achado.casoUuid,
@@ -269,6 +260,17 @@ class AchadoRepository {
             'criado_em': nowIso,
             'atualizado_em': nowIso,
           }, conflictAlgorithm: ConflictAlgorithm.replace);
+          await db.update(
+            'evidencias_multimidia',
+            {
+              'removido': 1,
+              'substituida_por': newUuid,
+              'versao': existingVersao + 1,
+              'atualizado_em': nowIso,
+            },
+            where: 'uuid = ?',
+            whereArgs: [existingUuid],
+          );
         } else {
           await db.update(
             'evidencias_multimidia',

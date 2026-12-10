@@ -59,6 +59,7 @@ class PdfService {
     required List<ExameSolicitado> exames,
     List<em.ExameSolicitadoModel>? examesModel,
     required List<EvidenciaMultimidia> evidenciasGerais,
+    Map<String, String> atnNomesPorId = const {},
   }) async {
     _cachedFontRegularFuture ??= rootBundle
         .load("assets/fonts/Roboto-Regular.ttf")
@@ -92,6 +93,7 @@ class PdfService {
       fontBoldBytes: fontBoldBytes,
       logoPoliciaBytes: logoPoliciaBytes,
       svgStrings: svgStrings,
+      atnNomesPorId: atnNomesPorId,
     );
 
     return await compute(_gerarLaudoPdfIsolate, payload);
@@ -209,7 +211,7 @@ class PdfService {
         build: (context) {
           return [
             pw.SizedBox(height: 10),
-            service._buildDadosIniciais(payload.caso),
+            service._buildDadosIniciais(payload.caso, payload.atnNomesPorId),
             pw.SizedBox(height: 20),
             service._buildTextoAbertura(payload.caso, payload.perito),
             pw.SizedBox(height: 15),
@@ -291,7 +293,10 @@ class PdfService {
     return pdf.save();
   }
 
-  pw.Widget _buildDadosIniciais(Caso caso) {
+  pw.Widget _buildDadosIniciais(
+    Caso caso, [
+    Map<String, String> atnNomesPorId = const {},
+  ]) {
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
@@ -332,7 +337,14 @@ class PdfService {
         if (caso.atnsIds.isNotEmpty)
           PdfHelpers.buildLinhaDetalhe(
             "Técnico(s) de Necrópsia:",
-            caso.atnsIds.join(", "),
+            caso.atnsIds
+                .map(
+                  (id) =>
+                      atnNomesPorId[id] ??
+                      atnNomesPorId[id.trim().toLowerCase()] ??
+                      id,
+                )
+                .join(", "),
           ),
         pw.SizedBox(height: 20),
         pw.Center(
@@ -1665,6 +1677,9 @@ class PdfIsolatePayload {
   /// Mapa associando o identificador da vista (frente, costas, lateral) ao conteúdo do XML SVG.
   final Map<String, String> svgStrings;
 
+  /// Mapa de resolução de UUID de ATN para o respectivo nome completo.
+  final Map<String, String> atnNomesPorId;
+
   /// Cria o payload de transporte para o isolate worker.
   PdfIsolatePayload({
     required this.caso,
@@ -1678,5 +1693,6 @@ class PdfIsolatePayload {
     required this.fontBoldBytes,
     this.logoPoliciaBytes,
     required this.svgStrings,
+    this.atnNomesPorId = const {},
   });
 }
