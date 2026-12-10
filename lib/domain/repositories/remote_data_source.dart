@@ -68,6 +68,7 @@ abstract interface class IRemoteDataSource {
     required String evidenciaUuid,
     required String hash,
     required String filePath,
+    String? descricao,
   });
 
   /// Faz o upload do PDF físico do Laudo para o servidor via multipart/form-data.

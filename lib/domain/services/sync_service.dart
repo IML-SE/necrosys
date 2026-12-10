@@ -60,7 +60,11 @@ abstract interface class ISyncRepository {
   Future<void> marcarCasoComErroDeSincronizacao(String casoUuid);
 
   /// Atualiza a marcação local de um rascunho como sincronizado no SQLite (`is_draft_synced = 1`).
-  Future<void> marcarRascunhoComoSincronizado(String casoUuid);
+  /// Quando [expectedVersao] é informado, aplica a atualização apenas se a versão local não tiver avançado.
+  Future<void> marcarRascunhoComoSincronizado(
+    String casoUuid, {
+    int? expectedVersao,
+  });
 
   /// Atualiza o status local da evidência fotográfica de um [Achado] para sincronizada.
   Future<void> marcarFotoComoSincronizada(Achado achado);
@@ -76,10 +80,17 @@ abstract interface class ISyncRepository {
   /// Obtém todas as evidências pendentes globalmente (desacopladas do status do Caso).
   Future<List<Map<String, dynamic>>> getTodasEvidenciasPendentesGlobais();
 
+  /// Recupera todas as evidências multimídia vinculadas ao [casoUuid].
+  Future<List<EvidenciaMultimidia>> getEvidenciasPorCaso(
+    String casoUuid, {
+    bool incluirRemovidas = false,
+  });
+
   /// Marca uma evidência multimídia como sincronizada pelo seu [uuid].
   Future<void> marcarEvidenciaComoSincronizada(
     String uuid, {
     String? chaveStorage,
+    String? hashArquivo,
   });
 
   /// Invalida (soft-delete) uma evidência multimídia órfã cujo arquivo físico não existe mais em disco.
@@ -439,50 +450,8 @@ class SyncService {
 
           for (final ev in evidenciasPendentes) {
             try {
-              final evidenciaUuid = ev['evidencia_uuid'] as String? ?? '';
-              final filePath =
-                  ev['caminho_arquivo_encriptado'] as String? ?? '';
-              if (filePath.isEmpty || evidenciaUuid.isEmpty) continue;
-
-              final file = File(filePath);
-              if (!await file.exists()) {
-                final trimmedPath = filePath.trim();
-                final isExplicitRemoteKey =
-                    StoragePathHelper.isHttpUrl(trimmedPath) ||
-                    trimmedPath.startsWith('evidencias_multimidia/') ||
-                    trimmedPath.startsWith('casos/');
-                if (isExplicitRemoteKey) {
-                  await _repository.marcarEvidenciaComoSincronizada(
-                    evidenciaUuid,
-                  );
-                } else {
-                  debugPrint(
-                    '[SyncService] Arquivo de evidência órfão não encontrado em disco ($filePath). Invalidando referência zumbi ($evidenciaUuid).',
-                  );
-                  await _repository.invalidarEvidenciaOrfa(evidenciaUuid);
-                }
-                continue;
-              }
-
-              var hash = (ev['hash_arquivo'] as String?) ?? '';
-              if (hash.isEmpty) {
-                final bytes = await file.readAsBytes();
-                hash = sha256.convert(bytes).toString();
-              }
-
-              final chaveStorage = await _remoteDataSource.uploadEvidencia(
-                casoUuid: caso.uuid,
-                achadoUuid: ev['achado_uuid'] as String?,
-                evidenciaUuid: evidenciaUuid,
-                hash: hash,
-                filePath: filePath,
-              );
-
-              await _repository.marcarEvidenciaComoSincronizada(
-                evidenciaUuid,
-                chaveStorage: chaveStorage,
-              );
-              totalFotosEnviadas++;
+              final uploaded = await _processarUploadEvidencia(caso.uuid, ev);
+              if (uploaded) totalFotosEnviadas++;
             } on DioException catch (e, stackTrace) {
               if (_isSessionExpiredError(e)) {
                 rethrow;
@@ -641,10 +610,39 @@ class SyncService {
         }
 
         try {
-          await _repository.upsertCasoTransaction(payload);
+          final statusRemoto = payload.caso.status;
+          final dataLimiteExpurgo = DateTime.now().toUtc().subtract(
+            const Duration(days: 15),
+          );
+          final atualizadoEmRemoto =
+              payload.caso.atualizadoEm ??
+              DateTime.tryParse(
+                payload.rawJson['atualizado_em']?.toString() ?? '',
+              );
+          final bool ehFinalizadoAntigo =
+              (statusRemoto == StatusCaso.finalizado ||
+                  statusRemoto == StatusCaso.sincronizado) &&
+              atualizadoEmRemoto != null &&
+              atualizadoEmRemoto.toUtc().isBefore(dataLimiteExpurgo);
+
+          if (ehFinalizadoAntigo) {
+            debugPrint(
+              '[SyncService] Caso finalizado antigo ($casoUuid, atualizado_em=$atualizadoEmRemoto) ignorado no Pull (fora da janela de retenção de 15 dias).',
+            );
+          } else {
+            await _repository.upsertCasoTransaction(payload);
+          }
+
           final atualizadoEm = payload.rawJson['atualizado_em']?.toString();
           if (atualizadoEm != null && atualizadoEm.isNotEmpty) {
-            lastSuccessfulSyncTimestamp = atualizadoEm;
+            final parsedNovo = DateTime.tryParse(atualizadoEm);
+            final parsedAtual = lastSuccessfulSyncTimestamp != null
+                ? DateTime.tryParse(lastSuccessfulSyncTimestamp)
+                : null;
+            if (parsedAtual == null ||
+                (parsedNovo != null && parsedNovo.isAfter(parsedAtual))) {
+              lastSuccessfulSyncTimestamp = atualizadoEm;
+            }
           }
         } catch (e, stackTrace) {
           debugPrint(
@@ -691,9 +689,9 @@ class SyncService {
   /// Não bloqueia a interface. Caso falhe por queda de rede, a marcação `is_draft_synced = 0` no SQLite
   /// garante o reenvio automático assim que a conectividade retornar.
   Future<void> pushCasoRascunho(Caso caso) async {
-    if (_uuidsEmTransito.contains(caso.uuid)) {
+    if (_isSyncing || _uuidsEmTransito.contains(caso.uuid)) {
       debugPrint(
-        '[SyncService] ⏸️ Caso ${caso.uuid} já em trânsito. Ignorando push duplicado.',
+        '[SyncService] ⏸️ Sincronização já em andamento ou caso ${caso.uuid} em trânsito. Ignorando push duplicado.',
       );
       return;
     }
@@ -709,7 +707,17 @@ class SyncService {
       );
 
       final achados = await _repository.getAchadosPorCaso(caso.uuid);
-      final casoJson = await _casoParaJson(caso, achados);
+      final achadoUuidsNoSnapshot = achados.map((a) => a.uuid).toSet();
+
+      final evidenciasBanco = await _repository.getEvidenciasPorCaso(
+        caso.uuid,
+        incluirRemovidas: true,
+      );
+      final casoParaEnvio = evidenciasBanco.isNotEmpty
+          ? caso.copyWith(evidenciasMultimidia: evidenciasBanco)
+          : caso;
+
+      final casoJson = await _casoParaJson(casoParaEnvio, achados);
       final deviceId = await DeviceInfoService.getDeviceId();
 
       final payload = {
@@ -739,44 +747,17 @@ class SyncService {
       final evidenciasPendentes = await _repository
           .getEvidenciasPendentesPorCaso(caso.uuid);
       for (final ev in evidenciasPendentes) {
+        final achadoUuidEv = ev['achado_uuid'] as String?;
+        if (achadoUuidEv != null &&
+            achadoUuidEv.isNotEmpty &&
+            !achadoUuidsNoSnapshot.contains(achadoUuidEv)) {
+          // Achado criado concorrentemente após o snapshot do Passo 1; evita ForeignKeyViolation no backend.
+          todasFotosSincronizadas = false;
+          continue;
+        }
+
         try {
-          final evidenciaUuid = ev['evidencia_uuid'] as String? ?? '';
-          final filePath = ev['caminho_arquivo_encriptado'] as String? ?? '';
-          if (filePath.isEmpty || evidenciaUuid.isEmpty) continue;
-
-          final file = File(filePath);
-          if (!await file.exists()) {
-            final trimmedPath = filePath.trim();
-            final isExplicitRemoteKey =
-                StoragePathHelper.isHttpUrl(trimmedPath) ||
-                trimmedPath.startsWith('evidencias_multimidia/') ||
-                trimmedPath.startsWith('casos/');
-            if (isExplicitRemoteKey) {
-              await _repository.marcarEvidenciaComoSincronizada(evidenciaUuid);
-            } else {
-              await _repository.invalidarEvidenciaOrfa(evidenciaUuid);
-            }
-            continue;
-          }
-
-          var hash = (ev['hash_arquivo'] as String?) ?? '';
-          if (hash.isEmpty) {
-            final bytes = await file.readAsBytes();
-            hash = sha256.convert(bytes).toString();
-          }
-
-          final chaveStorage = await _remoteDataSource.uploadEvidencia(
-            casoUuid: caso.uuid,
-            achadoUuid: ev['achado_uuid'] as String?,
-            evidenciaUuid: evidenciaUuid,
-            hash: hash,
-            filePath: filePath,
-          );
-
-          await _repository.marcarEvidenciaComoSincronizada(
-            evidenciaUuid,
-            chaveStorage: chaveStorage,
-          );
+          await _processarUploadEvidencia(caso.uuid, ev);
         } catch (e, stackTrace) {
           if (_isSessionExpiredError(e)) {
             rethrow;
@@ -789,13 +770,20 @@ class SyncService {
         }
       }
 
-      await _sincronizarPdfCaso(caso);
+      await _sincronizarPdfCaso(casoParaEnvio);
 
       if (todasFotosSincronizadas) {
-        await _repository.marcarRascunhoComoSincronizado(caso.uuid);
-        debugPrint(
-          '[SyncService] ✅ Push silencioso do rascunho ${caso.uuid} concluído e marcado como sincronizado.',
-        );
+        final pendentesAposUpload = await _repository
+            .getEvidenciasPendentesPorCaso(caso.uuid);
+        if (pendentesAposUpload.isEmpty) {
+          await _repository.marcarRascunhoComoSincronizado(
+            caso.uuid,
+            expectedVersao: casoParaEnvio.versao,
+          );
+          debugPrint(
+            '[SyncService] ✅ Push silencioso do rascunho ${caso.uuid} concluído e marcado como sincronizado.',
+          );
+        }
       }
     } catch (e, stackTrace) {
       if (_isSessionExpiredError(e)) {
@@ -812,6 +800,57 @@ class SyncService {
     } finally {
       _uuidsEmTransito.remove(caso.uuid);
     }
+  }
+
+  /// Executa o upload binário de uma evidência pendente e atualiza seu estado no SQLite.
+  /// Retorna `true` se houve envio físico do arquivo ao servidor.
+  Future<bool> _processarUploadEvidencia(
+    String casoUuid,
+    Map<String, dynamic> ev,
+  ) async {
+    final evidenciaUuid = ev['evidencia_uuid'] as String? ?? '';
+    final filePath = ev['caminho_arquivo_encriptado'] as String? ?? '';
+    if (filePath.isEmpty || evidenciaUuid.isEmpty) return false;
+
+    final file = File(filePath);
+    if (!await file.exists()) {
+      final trimmedPath = filePath.trim();
+      final isExplicitRemoteKey =
+          StoragePathHelper.isHttpUrl(trimmedPath) ||
+          trimmedPath.startsWith('evidencias_multimidia/') ||
+          trimmedPath.startsWith('casos/');
+      if (isExplicitRemoteKey) {
+        await _repository.marcarEvidenciaComoSincronizada(evidenciaUuid);
+      } else {
+        debugPrint(
+          '[SyncService] Arquivo de evidência órfão não encontrado em disco ($filePath). Invalidando referência zumbi ($evidenciaUuid).',
+        );
+        await _repository.invalidarEvidenciaOrfa(evidenciaUuid);
+      }
+      return false;
+    }
+
+    var hash = (ev['hash_arquivo'] as String?) ?? '';
+    if (hash.isEmpty) {
+      final bytes = await file.readAsBytes();
+      hash = sha256.convert(bytes).toString();
+    }
+
+    final chaveStorage = await _remoteDataSource.uploadEvidencia(
+      casoUuid: casoUuid,
+      achadoUuid: ev['achado_uuid'] as String?,
+      evidenciaUuid: evidenciaUuid,
+      hash: hash,
+      filePath: filePath,
+      descricao: ev['descricao'] as String?,
+    );
+
+    await _repository.marcarEvidenciaComoSincronizada(
+      evidenciaUuid,
+      chaveStorage: chaveStorage,
+      hashArquivo: hash,
+    );
+    return true;
   }
 
   Future<Map<String, dynamic>> _pushTextual(List<Caso> casos) async {

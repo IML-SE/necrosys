@@ -1,6 +1,5 @@
-import 'package:uuid/uuid.dart';
-import 'package:path/path.dart' as p;
 import 'package:croqui_forense_mvp/core/utils/storage_path_helper.dart';
+import 'package:croqui_forense_mvp/core/utils/uuid_helper.dart';
 
 class EvidenciaMultimidia {
   final String uuid;
@@ -46,12 +45,7 @@ class EvidenciaMultimidia {
     this.descricao,
     this.chaveStorage,
     this.urlStorage,
-  }) : uuid =
-           (caminhoArquivoEncriptado != null &&
-               caminhoArquivoEncriptado.isNotEmpty &&
-               !caminhoArquivoEncriptado.startsWith('http'))
-           ? p.basenameWithoutExtension(caminhoArquivoEncriptado)
-           : const Uuid().v4(),
+  }) : uuid = extractValidUuidOrGenerate(caminhoArquivoEncriptado),
        substituidaPor = null,
        fotoSincronizada = false,
        removido = false,

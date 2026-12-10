@@ -75,7 +75,11 @@ class ImageResolver {
       }
     }
 
-    final fullUrl = (evidenciaUuid != null && evidenciaUuid.trim().isNotEmpty)
+    final bool hasExplicitHttpUrl =
+        trimmedPath.startsWith('http://') || trimmedPath.startsWith('https://');
+    final fullUrl = hasExplicitHttpUrl
+        ? trimmedPath
+        : (evidenciaUuid != null && evidenciaUuid.trim().isNotEmpty)
         ? _joinUrl(_serverBaseUrl, 'media/${evidenciaUuid.trim()}.jpg')
         : _resolveFullUrl(trimmedPath);
 

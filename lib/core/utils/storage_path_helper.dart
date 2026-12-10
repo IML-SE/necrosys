@@ -1,5 +1,3 @@
-import 'dart:io';
-
 /// Utilitário puro de domínio encarregado da discriminação e validação semântica
 /// de identificadores de armazenamento (chaves de bucket MinIO/S3 e URLs assinadas)
 /// versus caminhos de arquivos físicos locais gravados no disco do dispositivo.
@@ -17,21 +15,20 @@ class StoragePathHelper {
       return true;
     }
 
-    // 2. Chaves de objeto de bucket (ex: "2026/10/caso/foto.jpg" ou identificadores UUID de objeto)
-    // No Windows, caminhos locais contêm "\\" ou letra de drive "C:\". No Linux/Android, começam com "/data" ou "/storage".
-    if (Platform.isWindows) {
-      final isWindowsLocal =
-          trimmed.contains('\\') || RegExp(r'^[a-zA-Z]:').hasMatch(trimmed);
-      return !isWindowsLocal;
-    } else {
-      final isUnixLocal =
-          trimmed.startsWith('/data/') ||
-          trimmed.startsWith('/storage/') ||
-          trimmed.startsWith('/data_mirror/') ||
-          trimmed.startsWith('/mnt/') ||
-          trimmed.startsWith('/sdcard/');
-      return !isUnixLocal;
-    }
+    // 2. Caminhos locais explícitos de qualquer SO (Windows, Android, iOS, Linux) nunca são chaves remotas.
+    final isWindowsLocal =
+        trimmed.contains('\\') || RegExp(r'^[a-zA-Z]:').hasMatch(trimmed);
+    final isUnixLocal =
+        trimmed.startsWith('/data/') ||
+        trimmed.startsWith('/storage/') ||
+        trimmed.startsWith('/data_mirror/') ||
+        trimmed.startsWith('/mnt/') ||
+        trimmed.startsWith('/sdcard/') ||
+        trimmed.startsWith('/var/mobile/') ||
+        trimmed.startsWith('/Users/') ||
+        trimmed.startsWith('/tmp/');
+
+    return !isWindowsLocal && !isUnixLocal;
   }
 
   /// Determina se [pathOrUrl] corresponde a um caminho de arquivo físico local existente no sistema de arquivos.

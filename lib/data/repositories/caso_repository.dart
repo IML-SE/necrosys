@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
 import 'package:croqui_forense_mvp/data/local/database_helper.dart';
 import 'package:croqui_forense_mvp/data/models/caso_model.dart';
@@ -233,6 +234,7 @@ class CasoRepository implements ISyncRepository {
         if (localRow.isNotEmpty) {
           final int isDraftSynced =
               (localRow.first['is_draft_synced'] as int?) ?? 1;
+          final int localVersao = (localRow.first['versao'] as int?) ?? 1;
           final localAtualizadoEmStr = localRow.first['atualizado_em']
               ?.toString();
           final localAtualizadoEm = localAtualizadoEmStr != null
@@ -240,18 +242,22 @@ class CasoRepository implements ISyncRepository {
               : null;
           final backendAtualizadoEm = casoBackend.atualizadoEm;
 
-          // SÃ³ rejeita a versÃ£o remota se houver rascunho local PENDENTE de sincronizaÃ§Ã£o (is_draft_synced == 0)
-          // e o dado remoto for temporalmente mais antigo que a alteraÃ§Ã£o local.
-          if (isDraftSynced == 0 &&
-              localAtualizadoEm != null &&
-              backendAtualizadoEm != null) {
-            if (!backendAtualizadoEm.isAfter(localAtualizadoEm)) {
-              deveAtualizarCaso = false;
-              debugPrint(
-                '[CasoRepository] ALERTA OCC: Caso ${casoBackend.uuid} '
-                'remoto ($backendAtualizadoEm) rejeitado a favor do rascunho local ($localAtualizadoEm).',
-              );
-            }
+          if (localVersao > casoBackend.versao) {
+            deveAtualizarCaso = false;
+            debugPrint(
+              '[CasoRepository] ALERTA OCC: Caso ${casoBackend.uuid} '
+              'remoto (v${casoBackend.versao}) rejeitado por versão inferior à local (v$localVersao).',
+            );
+          } else if (isDraftSynced == 0 &&
+              (casoBackend.versao == localVersao ||
+                  (localAtualizadoEm != null &&
+                      backendAtualizadoEm != null &&
+                      !backendAtualizadoEm.isAfter(localAtualizadoEm)))) {
+            deveAtualizarCaso = false;
+            debugPrint(
+              '[CasoRepository] ALERTA OCC: Caso ${casoBackend.uuid} '
+              'remoto (v${casoBackend.versao} / $backendAtualizadoEm) rejeitado a favor do rascunho local pendente (v$localVersao / $localAtualizadoEm).',
+            );
           }
         }
 
@@ -1041,10 +1047,9 @@ class CasoRepository implements ISyncRepository {
       tableCasos,
       where:
           "(id_usuario_criador = ? OR id_usuario_criador IS NULL OR id_usuario_criador = '') "
-          "AND UPPER(status) IN ('EM_ANDAMENTO', 'EMANDAMENTO', 'NAO_INICIADO', 'RASCUNHO', 'LAUDO_PENDENTE', 'LAUDOPENDENTE', 'FINALIZADO', 'CONCLUIDO') "
           "AND ("
-          "  is_draft_synced IS NULL "
-          "  OR is_draft_synced = 0 "
+          "  (UPPER(status) IN ('EM_ANDAMENTO', 'EMANDAMENTO', 'NAO_INICIADO', 'RASCUNHO', 'LAUDO_PENDENTE', 'LAUDOPENDENTE', 'FINALIZADO', 'CONCLUIDO') "
+          "   AND (is_draft_synced IS NULL OR is_draft_synced = 0)) "
           "  OR EXISTS ("
           "    SELECT 1 FROM $tableEvidenciasMultimidia e "
           "    LEFT JOIN $tableAchados a ON e.achado_uuid = a.uuid "
@@ -1073,7 +1078,10 @@ class CasoRepository implements ISyncRepository {
       mutableMap['balisticas'] = balisticas;
       final exames = await getExamesPorCaso(uuidStr);
       mutableMap['exames'] = exames.map((e) => e.toMap()).toList();
-      final evidencias = await getEvidenciasPorCaso(uuidStr);
+      final evidencias = await getEvidenciasPorCaso(
+        uuidStr,
+        incluirRemovidas: true,
+      );
       mutableMap['evidencias_multimidia'] = evidencias
           .map((e) => e.toMap())
           .toList();
@@ -1107,7 +1115,10 @@ class CasoRepository implements ISyncRepository {
       mutableMap['balisticas'] = balisticas;
       final exames = await getExamesPorCaso(uuidStr);
       mutableMap['exames'] = exames.map((e) => e.toMap()).toList();
-      final evidencias = await getEvidenciasPorCaso(uuidStr);
+      final evidencias = await getEvidenciasPorCaso(
+        uuidStr,
+        incluirRemovidas: true,
+      );
       mutableMap['evidencias_multimidia'] = evidencias
           .map((e) => e.toMap())
           .toList();
@@ -1141,7 +1152,10 @@ class CasoRepository implements ISyncRepository {
       mutableMap['balisticas'] = balisticas;
       final exames = await getExamesPorCaso(uuidStr);
       mutableMap['exames'] = exames.map((e) => e.toMap()).toList();
-      final evidencias = await getEvidenciasPorCaso(uuidStr);
+      final evidencias = await getEvidenciasPorCaso(
+        uuidStr,
+        incluirRemovidas: true,
+      );
       mutableMap['evidencias_multimidia'] = evidencias
           .map((e) => e.toMap())
           .toList();
@@ -1270,7 +1284,8 @@ class CasoRepository implements ISyncRepository {
           COALESCE(e.caso_uuid, a.caso_uuid) AS caso_uuid,
           e.caminho_arquivo_encriptado,
           e.hash_arquivo,
-          e.achado_uuid
+          e.achado_uuid,
+          e.descricao
         FROM $tableEvidenciasMultimidia e
         LEFT JOIN $tableAchados a ON e.achado_uuid = a.uuid
         WHERE (e.caso_uuid = ? OR a.caso_uuid = ?)
@@ -1331,9 +1346,29 @@ class CasoRepository implements ISyncRepository {
   }
 
   /// Marca o rascunho de laudo como sincronizado com o backend.
+  /// Quando [expectedVersao] é informado, aplica a atualização apenas se a versão local não tiver avançado.
   @override
-  Future<void> marcarRascunhoComoSincronizado(String casoUuid) async {
+  Future<void> marcarRascunhoComoSincronizado(
+    String casoUuid, {
+    int? expectedVersao,
+  }) async {
     final db = await database;
+    if (expectedVersao != null) {
+      await db.rawUpdate(
+        '''
+        UPDATE $tableCasos
+           SET is_draft_synced = 1,
+               sync_error      = 0,
+               atualizado_em   = ?
+         WHERE uuid     = ?
+           AND versao   = ?
+           AND removido = 0
+        ''',
+        [DateTime.now().toIso8601String(), casoUuid, expectedVersao],
+      );
+      return;
+    }
+
     await db.rawUpdate(
       '''
       UPDATE $tableCasos
@@ -1374,17 +1409,21 @@ class CasoRepository implements ISyncRepository {
   }
 
   /// Define `foto_sincronizada = 1` para a evidência multimídia correspondente ao [uuid],
-  /// persistindo também sua [chaveStorage] e `url_storage` remota caso informada.
+  /// persistindo também sua [chaveStorage], `url_storage` e [hashArquivo] caso informados.
   @override
   Future<void> marcarEvidenciaComoSincronizada(
     String uuid, {
     String? chaveStorage,
+    String? hashArquivo,
   }) async {
     final db = await database;
     final Map<String, dynamic> values = {'foto_sincronizada': 1};
     if (chaveStorage != null && chaveStorage.trim().isNotEmpty) {
       values['chave_storage'] = chaveStorage.trim();
       values['url_storage'] = chaveStorage.trim();
+    }
+    if (hashArquivo != null && hashArquivo.trim().isNotEmpty) {
+      values['hash_arquivo'] = hashArquivo.trim();
     }
     await db.update(
       tableEvidenciasMultimidia,
@@ -1451,13 +1490,17 @@ class CasoRepository implements ISyncRepository {
   }
 
   /// Recupera todas as evidências multimídia associadas a um caso (tanto gerais quanto de achados).
+  @override
   Future<List<EvidenciaMultimidia>> getEvidenciasPorCaso(
-    String casoUuid,
-  ) async {
+    String casoUuid, {
+    bool incluirRemovidas = false,
+  }) async {
     final db = await database;
     final List<Map<String, dynamic>> maps = await db.query(
       tableEvidenciasMultimidia,
-      where: 'caso_uuid = ? AND removido = 0',
+      where: incluirRemovidas
+          ? 'caso_uuid = ?'
+          : 'caso_uuid = ? AND removido = 0',
       whereArgs: [casoUuid],
     );
     return maps.map((m) => EvidenciaMultimidia.fromMap(m)).toList();
@@ -1477,11 +1520,15 @@ class CasoRepository implements ISyncRepository {
   Future<void> deleteEvidenciaGeral(String uuid) async {
     final db = await database;
     final ev = await getEvidenciaByUuid(uuid);
-    await db.update(
-      tableEvidenciasMultimidia,
-      {'removido': 1},
-      where: 'uuid = ?',
-      whereArgs: [uuid],
+    await db.rawUpdate(
+      '''
+      UPDATE $tableEvidenciasMultimidia
+         SET removido = 1,
+             versao = COALESCE(versao, 1) + 1,
+             atualizado_em = ?
+       WHERE uuid = ?
+      ''',
+      [DateTime.now().toUtc().toIso8601String(), uuid],
     );
     if (ev != null) {
       await _marcarCasoPendenteSync(db, ev.casoUuid);
@@ -1573,7 +1620,18 @@ class CasoRepository implements ISyncRepository {
   Map<String, dynamic> _decodeJson(String raw) {
     try {
       return Map<String, dynamic>.from((jsonDecode(raw) as Map?) ?? {});
-    } catch (_) {
+    } catch (e, stackTrace) {
+      debugPrint(
+        '[CasoRepository] ❌ JSON corrompido ao decodificar registro (tamanho=${raw.length}): $e',
+      );
+      Sentry.captureException(
+        e,
+        stackTrace: stackTrace,
+        withScope: (scope) {
+          scope.setTag('layer', 'CasoRepository._decodeJson');
+          scope.setContexts('json_metadata', {'raw_length': raw.length});
+        },
+      );
       return {};
     }
   }

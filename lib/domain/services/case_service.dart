@@ -133,6 +133,7 @@ class CaseService {
       horaObito: horaObito,
       sexoBiologicoEstimado: sexoBiologicoEstimado,
       atnsIds: atnsIds,
+      evidenciasMultimidia: evidencias,
     );
     if (evidencias.isNotEmpty) {
       await _repository.insertCaseComEvidenciasLote(novoCaso, evidencias);

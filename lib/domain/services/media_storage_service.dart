@@ -50,14 +50,17 @@ class MediaStorageService implements IMediaStorageService {
   final ApiClient? _apiClient;
   final DatabaseHelper? _dbHelper;
   final Directory? _baseDirectoryOverride;
+  final Dio? _externalDio;
 
   MediaStorageService({
     ApiClient? apiClient,
     DatabaseHelper? dbHelper,
     Directory? baseDirectoryOverride,
+    Dio? externalDio,
   }) : _apiClient = apiClient,
        _dbHelper = dbHelper,
-       _baseDirectoryOverride = baseDirectoryOverride;
+       _baseDirectoryOverride = baseDirectoryOverride,
+       _externalDio = externalDio;
 
   Future<Directory> _getEvidenciasDirectory() async {
     if (_baseDirectoryOverride != null) {
@@ -206,18 +209,28 @@ class MediaStorageService implements IMediaStorageService {
     String? evidenciaUuid,
   }) async {
     try {
-      final dio = _apiClient?.dio ?? Dio();
       final String fullUrl;
+      final bool isExternalAbsoluteUrl;
       if (endpointOuUrl.startsWith('http://') ||
           endpointOuUrl.startsWith('https://')) {
         fullUrl = endpointOuUrl;
+        final serverHost = Uri.tryParse(_getServerBaseUrl())?.host;
+        final urlHost = Uri.tryParse(fullUrl)?.host;
+        isExternalAbsoluteUrl =
+            serverHost != null && urlHost != null && urlHost != serverHost;
       } else {
         final cleanPath = endpointOuUrl.startsWith('/')
             ? endpointOuUrl.substring(1)
             : endpointOuUrl;
         final serverBase = _getServerBaseUrl();
         fullUrl = '$serverBase/$cleanPath';
+        isExternalAbsoluteUrl = false;
       }
+
+      // Evita vazar Authorization: Bearer <jwt> para URLs pré-assinadas externas (S3/Supabase).
+      final dio = isExternalAbsoluteUrl
+          ? (_externalDio ?? Dio())
+          : (_apiClient?.dio ?? Dio());
 
       final response = await dio.get<List<int>>(
         fullUrl,

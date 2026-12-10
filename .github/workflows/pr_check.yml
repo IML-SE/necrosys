@@ -14,8 +14,12 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.38.5'
           channel: 'stable'
           
+      - name: Preparar .env para CI
+        run: cp .env.example .env
+
       - name: Instalar Dependências
         run: flutter pub get
         
@@ -25,6 +29,5 @@ jobs:
       - name: Análise Estática (Linter)
         run: flutter analyze
 
-      # Deixamos o comando de teste comentado para o futuro
-      # - name: Rodar Testes
-      #   run: flutter test
+      - name: Rodar Testes
+        run: flutter test

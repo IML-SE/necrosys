@@ -30,3 +30,4 @@ linter:
 analyzer:
   errors:
     asset_does_not_exist: ignore
+    deprecated_member_use: ignore

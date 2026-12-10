@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:croqui_forense_mvp/data/local/database_helper.dart';
 import 'package:croqui_forense_mvp/data/models/achado_model.dart';
 import 'package:croqui_forense_mvp/data/models/caso_model.dart';
 import 'package:croqui_forense_mvp/data/models/usuario_model.dart';
@@ -7,6 +8,7 @@ import 'package:croqui_forense_mvp/data/models/exame_solicitado_model.dart';
 import 'package:croqui_forense_mvp/data/models/exames/exame_solicitado_model.dart'
     as em;
 import 'package:croqui_forense_mvp/data/models/evidencia_multimidia_model.dart';
+import 'package:croqui_forense_mvp/data/repositories/atn_repository.dart';
 import 'package:croqui_forense_mvp/domain/services/case_service.dart';
 import 'package:croqui_forense_mvp/domain/services/pdf_service.dart';
 import 'package:croqui_forense_mvp/domain/services/pdf_report_service.dart';
@@ -32,6 +34,9 @@ class PdfReportOptions {
   /// Serviço de casos para atualizar o caminho do PDF no banco local SQLite, se fornecido.
   final CaseService? caseService;
 
+  /// Mapa opcional de resolução de ID de ATN para nome completo.
+  final Map<String, String> atnNomesPorId;
+
   const PdfReportOptions({
     this.perito,
     this.examesModel,
@@ -39,6 +44,7 @@ class PdfReportOptions {
     this.exames = const [],
     this.schemas,
     this.caseService,
+    this.atnNomesPorId = const {},
   });
 }
 
@@ -113,7 +119,10 @@ class PdfReportEngine implements IPdfReportEngine {
     final perito = _obterPeritoPadrao(caso, options.perito);
     final examesModel = options.examesModel ?? caso.exames;
     var evidenciasGerais =
-        options.evidenciasGerais ?? caso.evidenciasMultimidia;
+        options.evidenciasGerais ??
+        caso.evidenciasMultimidia
+            .where((e) => e.tipo == 'GERAL' && !e.removido)
+            .toList();
 
     // Se tivermos o IMediaStorageService, asseguramos que todas as fotos necessárias
     // estejam baixadas no disco local antes de delegar para o Isolate de compilação.
@@ -124,6 +133,7 @@ class PdfReportEngine implements IPdfReportEngine {
         final file = await _mediaStorageService.getLocalMediaFile(
           localPath: ev.caminhoArquivoEncriptado,
           evidenciaUuid: ev.uuid,
+          fallbackUrl: ev.urlStorage,
         );
         if (file != null && file.existsSync()) {
           evidenciasAtualizadas.add(
@@ -157,6 +167,7 @@ class PdfReportEngine implements IPdfReportEngine {
         final file = await _mediaStorageService.getLocalMediaFile(
           localPath: path ?? evAchado?.caminhoArquivoEncriptado,
           evidenciaUuid: evAchado?.uuid,
+          fallbackUrl: evAchado?.urlStorage,
         );
         if (file != null && file.existsSync()) {
           final novosDados = Map<String, dynamic>.from(a.dadosPreenchidos);
@@ -169,6 +180,18 @@ class PdfReportEngine implements IPdfReportEngine {
       achados = achadosAtualizados;
     }
 
+    Map<String, String> atnNomesPorId = options.atnNomesPorId;
+    if (caso.atnsIds.isNotEmpty && atnNomesPorId.isEmpty) {
+      try {
+        final atns = await AtnRepository(DatabaseHelper.instance).getAtns();
+        atnNomesPorId = {
+          for (final atn in atns) atn.id.trim().toLowerCase(): atn.nome,
+        };
+      } catch (e) {
+        debugPrint('[PdfReportEngine] Aviso ao resolver nomes de ATNs: $e');
+      }
+    }
+
     return await _pdfService.gerarLaudoPdf(
       caso: caso,
       achados: achados,
@@ -177,6 +200,7 @@ class PdfReportEngine implements IPdfReportEngine {
       exames: options.exames,
       examesModel: examesModel,
       evidenciasGerais: evidenciasGerais,
+      atnNomesPorId: atnNomesPorId,
     );
   }
 

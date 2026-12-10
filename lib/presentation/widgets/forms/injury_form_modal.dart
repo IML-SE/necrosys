@@ -46,6 +46,7 @@ class _InjuryFormModalState extends State<InjuryFormModal> {
   String? _selectedTipoObjeto;
 
   String? _currentPhotoPath;
+  bool _photoRemovedByUser = false;
   InjuryType? _selectedType;
   String? _selectedParteCorpo;
   bool _isLoadingTypes = true;
@@ -241,6 +242,7 @@ class _InjuryFormModalState extends State<InjuryFormModal> {
         'depth': _depthController.text.trim(),
         'description': _obsController.text.trim(),
         'photoPath': _currentPhotoPath,
+        'photoRemoved': _photoRemovedByUser,
         'isInterno': _isInterno,
         'dados_dinamicos_json': dadosDinamicos,
         'achadoRelacionadoUuid': achadoRelacionadoUuid,
@@ -705,7 +707,10 @@ class _InjuryFormModalState extends State<InjuryFormModal> {
               ),
               onTap: () {
                 Navigator.pop(ctx);
-                setState(() => _currentPhotoPath = null);
+                setState(() {
+                  _currentPhotoPath = null;
+                  _photoRemovedByUser = true;
+                });
               },
             ),
           ],
@@ -740,7 +745,10 @@ class _InjuryFormModalState extends State<InjuryFormModal> {
       }
 
       if (!mounted) return;
-      setState(() => _currentPhotoPath = compressedFile.path);
+      setState(() {
+        _currentPhotoPath = compressedFile.path;
+        _photoRemovedByUser = false;
+      });
     } catch (e) {
       debugPrint("Erro ao acessar câmera ou permissão negada: $e");
       if (mounted) {
