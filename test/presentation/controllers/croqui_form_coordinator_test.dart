@@ -84,5 +84,46 @@ void main() {
         coordinator.dispose();
       },
     );
+
+    test(
+      '5. Frases guiadas de características e histórico eliminam XXX e atualizam reativamente',
+      () {
+        final coordinator = CroquiFormCoordinator(casoTeste);
+
+        expect(
+          coordinator.lacunas.caracteristicasCtrl.text.contains('XXX'),
+          isFalse,
+        );
+        expect(coordinator.lacunas.historicoCtrl.text.contains('XXX'), isFalse);
+        expect(coordinator.lacunas.historicoCtrl.text.contains('XX '), isFalse);
+        expect(coordinator.tanatoImediatoCtrl.text, isEmpty);
+
+        coordinator.sexoBiologicoEstimadoCtrl.text = 'Masculino';
+        coordinator.lacunas.caracRacaCtrl.text = 'parda';
+        coordinator.lacunas.caracNutricionalCtrl.text = 'eutrófico';
+        coordinator.lacunas.caracIdadeCtrl.text = '35';
+
+        expect(
+          coordinator.lacunas.caracteristicasCtrl.text,
+          equals(
+            'Cadáver do sexo masculino, raça parda, estado nutricional eutrófico, e idade aparente de 35 anos.',
+          ),
+        );
+
+        coordinator.lacunas.histHoraCtrl.text = '14:30';
+        coordinator.lacunas.histDataCtrl.text = '10 de dezembro de 2026';
+        coordinator.lacunas.histLocalidadeCtrl.text =
+            'Bairro Centro, Aracaju/SE';
+
+        expect(
+          coordinator.lacunas.historicoCtrl.text,
+          equals(
+            'Consta em Boletim de Ocorrência de número BO-200 que, às 14:30 horas, no dia 10 de dezembro de 2026, o fato descrito teria ocorrido na localidade conhecida como Bairro Centro, Aracaju/SE.',
+          ),
+        );
+
+        coordinator.dispose();
+      },
+    );
   });
 }

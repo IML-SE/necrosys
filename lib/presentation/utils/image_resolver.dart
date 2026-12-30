@@ -37,6 +37,8 @@ class ImageResolver {
     BoxFit fit = BoxFit.cover,
     double? width,
     double? height,
+    int? cacheWidth = 400,
+    int? cacheHeight,
     Widget? errorWidget,
   }) {
     debugPrint(
@@ -67,7 +69,8 @@ class ImageResolver {
             fit: fit,
             width: width,
             height: height,
-            cacheWidth: 400,
+            cacheWidth: cacheWidth,
+            cacheHeight: cacheHeight,
             errorBuilder: (context, error, stackTrace) =>
                 errorWidget ?? _buildDefaultError(width, height),
           );
@@ -90,7 +93,8 @@ class ImageResolver {
       fit: fit,
       width: width,
       height: height,
-      cacheWidth: 400,
+      cacheWidth: cacheWidth,
+      cacheHeight: cacheHeight,
       headers: const <String, String>{},
       errorBuilder: (context, error, stackTrace) {
         debugPrint(

@@ -11,8 +11,12 @@ import 'package:croqui_forense_mvp/data/repositories/atn_repository.dart';
 import 'package:croqui_forense_mvp/data/models/atn_model.dart';
 import 'package:croqui_forense_mvp/core/exceptions/database_corrupted_exception.dart';
 
+import 'package:croqui_forense_mvp/core/enums/sexo_biologico.dart';
 import 'package:croqui_forense_mvp/core/utils/protocol_formatter.dart';
 import 'package:croqui_forense_mvp/presentation/pages/controllers/home_controller.dart';
+import 'package:croqui_forense_mvp/presentation/pages/controllers/laudo_lacunas_controller.dart';
+import 'package:croqui_forense_mvp/presentation/widgets/common/frase_lacunas_field.dart';
+import 'package:croqui_forense_mvp/presentation/widgets/croqui/laudo_lacunas_builders.dart';
 
 class NewCaseDialog extends StatefulWidget {
   final HomeController? controller;
@@ -36,9 +40,13 @@ class _NewCaseDialogState extends State<NewCaseDialog> {
   final _declaracaoObitoController = TextEditingController();
   final _destinoController = TextEditingController();
   final _vitimaController = TextEditingController();
+  final _sexoController = TextEditingController();
+  late final LaudoLacunasController _lacunas = LaudoLacunasController(
+    boCtrl: _boController,
+    sexoCtrl: _sexoController,
+  );
 
   final _vestesController = TextEditingController();
-  final _caracteristicasController = TextEditingController();
   final _tanatoImediatoController = TextEditingController();
   final _tanatoConsecutivoController = TextEditingController();
   final _tanatoObservacaoController = TextEditingController();
@@ -50,18 +58,17 @@ class _NewCaseDialogState extends State<NewCaseDialog> {
   String? _exameId;
   String? _dataObito;
   String? _horaObito;
-  String? _sexoBiologicoEstimado;
-
-  String? _formatarSexo(String? raw) {
-    if (raw == null || raw.trim().isEmpty) return null;
-    final r = raw.trim().toLowerCase();
-    if (r.startsWith('f')) return 'Feminino';
-    if (r.startsWith('m')) return 'Masculino';
-    return 'Indeterminado';
+  String? get _sexoBiologicoEstimado =>
+      _sexoController.text.trim().isEmpty ? null : _sexoController.text.trim();
+  set _sexoBiologicoEstimado(String? value) {
+    _sexoController.text = value ?? '';
   }
+
+  String? _formatarSexo(String? raw) => SexoBiologico.fromString(raw)?.label;
 
   @override
   void dispose() {
+    _lacunas.dispose();
     _picController.dispose();
     _cdController.dispose();
     _reqController.dispose();
@@ -71,8 +78,8 @@ class _NewCaseDialogState extends State<NewCaseDialog> {
     _declaracaoObitoController.dispose();
     _destinoController.dispose();
     _vitimaController.dispose();
+    _sexoController.dispose();
     _vestesController.dispose();
-    _caracteristicasController.dispose();
     _tanatoImediatoController.dispose();
     _tanatoConsecutivoController.dispose();
     _tanatoObservacaoController.dispose();
@@ -246,13 +253,17 @@ class _NewCaseDialogState extends State<NewCaseDialog> {
 
   void _submit() {
     if (_formKey.currentState!.validate()) {
+      _lacunas.atualizarFraseHistorico();
+      _lacunas.atualizarFraseCaracteristicas();
+
       final dadosLaudo = {
         'identificacao': {
           'vestes': _vestesController.text.trim(),
-          'historico':
-              "Consta em Boletim de Ocorrência de número ${_boController.text.trim()} que às XX horas do dia XX de XXX do corrente ano. O fato descrito teria ocorrido na localidade conhecida como XXX.",
+          'historico': _lacunas.historicoCtrl.text.trim(),
+          'sexo': _sexoBiologicoEstimado ?? '',
         },
         'caracteristicas': {
+          'identificacao': _lacunas.caracteristicasCtrl.text.trim(),
           'tanato_imediato': _tanatoImediatoController.text.trim(),
           'tanato_consecutivo': _tanatoConsecutivoController.text.trim(),
           'tanato_observacao': _tanatoObservacaoController.text.trim(),
@@ -628,6 +639,23 @@ class _NewCaseDialogState extends State<NewCaseDialog> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            FraseLacunasField(
+              label: 'Histórico do Caso',
+              textoCompletoController: _lacunas.historicoCtrl,
+              modoTextoCorrido: _lacunas.historicoModoLivre,
+              onAlternarModo: (livre) {
+                setState(() {
+                  _lacunas.setHistoricoModoLivre(livre);
+                });
+              },
+              segmentos: LaudoLacunasBuilders.buildSegmentosHistorico(
+                boController: _boController,
+                horaController: _lacunas.histHoraCtrl,
+                dataController: _lacunas.histDataCtrl,
+                localidadeController: _lacunas.histLocalidadeCtrl,
+              ),
+            ),
+            const SizedBox(height: 12),
             _buildTextField(
               controller: _vestesController,
               label: "Vestes / Objetos",
@@ -635,11 +663,26 @@ class _NewCaseDialogState extends State<NewCaseDialog> {
               maxLines: null,
             ),
             const SizedBox(height: 24),
-            _buildTextField(
-              controller: _caracteristicasController,
-              label: "Características Físicas",
-              icon: Icons.accessibility,
-              maxLines: null,
+            FraseLacunasField(
+              label: 'Características Físicas',
+              textoCompletoController: _lacunas.caracteristicasCtrl,
+              modoTextoCorrido: _lacunas.caracteristicasModoLivre,
+              onAlternarModo: (livre) {
+                setState(() {
+                  _lacunas.setCaracteristicasModoLivre(livre);
+                });
+              },
+              segmentos: LaudoLacunasBuilders.buildSegmentosCaracteristicas(
+                sexoSelecionado: _sexoBiologicoEstimado,
+                onSexoChanged: (val) {
+                  setState(() {
+                    _sexoBiologicoEstimado = val;
+                  });
+                },
+                racaController: _lacunas.caracRacaCtrl,
+                nutricionalController: _lacunas.caracNutricionalCtrl,
+                idadeController: _lacunas.caracIdadeCtrl,
+              ),
             ),
 
             const SizedBox(height: 28),

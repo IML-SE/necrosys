@@ -181,15 +181,15 @@ Ordem exata de `_gerarLaudoPdfIsolate` (`pdf_service.dart`), com os espaçadores
 | | `SizedBox(20)` | — |
 | 0b | Frase de abertura | `_buildTextoAbertura` |
 | | `SizedBox(15)` | — |
-| 1 | **1. HISTÓRICO** | `identificacao.historico` ou `"XXX"` |
+| 1 | **1. HISTÓRICO** | `LaudoParserService.resolverHistoricoCaso(caso)` (`identificacao.historico` sem placeholders `XX`/`XXX`) |
 | 2 | **2. IDENTIFICAÇÃO** | `_buildIdentificacaoOficial` |
 | 3 | **3. EXAME EXTERNO** | `_buildExameAgrupado(isInterno: false)` |
 | 4 | **4. EXAME INTERNO (Cavidades)** | `_buildExameAgrupado(isInterno: true)` |
 | 5 | **5. EXAMES COMPLEMENTARES** | `_buildDadosComplementares` |
 | 6 | **6. RASCUNHOS E ESQUEMAS DE LESÃO** | `_gerarMapasSVGSincrono` |
 | 7 | **7. REGISTRO FOTOGRÁFICO** | `_buildSecaoFotos` |
-| 8 | **8. COMENTÁRIO MÉDICO FORENSE** | `conclusao.discussao` ou `"XXX"` |
-| 9 | **9. CONCLUSÃO** | `conclusao.conclusao_texto` ou `"XXX"` |
+| 8 | **8. COMENTÁRIO MÉDICO FORENSE** | `conclusao.discussao` ou `"Não informado"` |
+| 9 | **9. CONCLUSÃO** | `conclusao.conclusao_texto` ou `"Não informado"` |
 | | `SizedBox(10)` + parágrafo de encerramento padrão | `PdfConstants.encerramentoPadrao` |
 | 10 | **10. RESPOSTA AOS QUESITOS** | `_buildDadosQuesitosOficial` |
 | | `SizedBox(40)` | — |
@@ -258,18 +258,18 @@ O nome do perito nessa frase é **literal** — ver §8, item 4.
 
 ### 6.4 Seção 1 — HISTÓRICO
 
-`buildParagrafoComRecuo(identificacao.historico)` ou `"XXX"` quando vazio.
+`buildParagrafoComRecuo(LaudoParserService.resolverHistoricoCaso(caso))` — utiliza `identificacao.historico` (ou compõe a frase oficial do B.O. substituindo lacunas vazias/legadas `XX`/`XXX` por `"não informado"` / `"em horário não informado"` / `"em data não informada"` / `"em localidade não informada"`).
 
 ### 6.5 Seção 2 — IDENTIFICAÇÃO
 
 `_buildIdentificacaoOficial`, três itens romanos com 5 pt entre eles:
 
-- **`I) Vestes:`** (10 pt bold) + `buildParagrafoComRecuo(identificacao.vestes ou "XXX")`.
-- **`II) Características de identificação:`** (10 pt bold) + o parágrafo **literal**: `Cadáver do sexo XXX, raça XXX, estado nutricional XXX, e idade aparente de XX anos.` — o texto não é montado a partir dos dados do caso (§8, item 5).
+- **`I) Vestes:`** (10 pt bold) + `buildParagrafoComRecuo(identificacao.vestes ou "Não informado.")`.
+- **`II) Características de identificação:`** (10 pt bold) + `buildParagrafoComRecuo(LaudoParserService.resolverCaracteristicasCaso(caso))` — lê `caracteristicas.identificacao` (frase com lacunas preenchidas ou texto corrido) e sanitiza qualquer `XXX` legado usando `sexoBiologicoEstimado`/`identificacao.sexo` e `"não informada"`/`"não informado"`/`"não estimada"`.
 - **`III) Dados tanatológicos:`** (10 pt bold), depois, com 15 pt de recuo: a frase `A morte está evidenciada pela presença dos seguintes sinais tanatológicos:` (10 pt) e três itens `buildItemComLabel` (rótulo bold + valor), 3 pt entre eles:
-  - `A) IMEDIATOS: ` → `caracteristicas.tanato_imediato` ou `XXX`
-  - `B) CONSECUTIVOS: ` → `caracteristicas.tanato_consecutivo` ou `XXX`
-  - `COMENTARIOS ADICIONAIS: ` → `caracteristicas.tanato_observacao` ou `XXX` (sem acento, como no código)
+  - `A) IMEDIATOS: ` → `caracteristicas.tanato_imediato` ou `Não informado`
+  - `B) CONSECUTIVOS: ` → `caracteristicas.tanato_consecutivo` ou `Não informado`
+  - `COMENTARIOS ADICIONAIS: ` → `caracteristicas.tanato_observacao` ou `Sem observações` (sem acento no rótulo, como no código)
 
 ### 6.6 Seções 3 e 4 — EXAME EXTERNO / INTERNO (o agrupamento anatômico)
 
@@ -499,7 +499,7 @@ Coisas que vão te custar tempo se você não souber. Nenhuma delas impede o por
 2. **Achados em ordem decrescente.** `ORDER BY criado_em DESC` (§2.4) faz a lista impressa descer (`5.`, `4.`, `3.`…). Se quiser ordem crescente, é mudança no app, feita nos dois lados.
 3. **A numeração das fotos é posicional e depende da ordem do dispositivo.** Evidências gerais primeiro, achados depois, ambos na ordem em que o app leu os dados locais. O web recebe mídias por URL, em ordem própria: as referências `[VER REGISTRO FOTOGRÁFICO n]` podem apontar para a foto errada. Para bater, replique a ordenação — ou, melhor, numere as fotos no backend e passe a exibir a referência calculada lá.
 4. **O nome do perito na abertura é literal** ("Dr. Ronmel Lisboa dos Santos"); não vem do `perito` autenticado.
-5. **A seção 2 (II) é literal**: `Cadáver do sexo XXX, raça XXX, estado nutricional XXX, e idade aparente de XX anos.` Os dados reais de sexo/raça/idade não são lidos.
+5. **A seção 2 (II) é resolvida via `LaudoParserService.resolverCaracteristicasCaso`**: lê `caracteristicas.identificacao` (preenchida pelas lacunas de sexo, raça, estado nutricional e idade aparente, ou em modo de texto corrido) e sanitiza placeholders legados `XXX`/`XX`.
 6. **`hash_integridade.substring(0, 12)`** sem checagem de tamanho: um hash com menos de 12 caracteres derruba a geração.
 7. **`face_esq` aponta para `croqui-rosto-frente.svg`**, enquanto `face_dir` aponta para `croqui-rosto-direito.svg`. Parece engano.
 8. **`view` desconhecida** desenha o SVG da frente, mas rotula `VISTA: {view}` — a imagem não corresponde ao rótulo.
@@ -508,7 +508,7 @@ Coisas que vão te custar tempo se você não souber. Nenhuma delas impede o por
 11. **A cidade do encerramento é fixa** ("Nossa Senhora do Socorro/SE"), independente do caso.
 12. **A seção 6 só mostra vistas que têm achado**, e a ordem das vistas é a ordem do primeiro achado de cada uma — não uma ordem canônica. O mesmo vale para as fotos, sempre uma por linha (herança de `pw.Wrap` com um filho único).
 13. **Marcador fora do corpo:** `posX`/`posY` são normalizados e não sofrem clamp; um valor fora de 0..1 posiciona o círculo fora da moldura do croqui (o `pdf` não recorta o `Stack`).
-14. **Placeholders são o comportamento esperado**, não bug de dados: `XXX` em campo vazio e `NÃO SOLICITADO` na seção 5 legada fazem parte do laudo.
+14. **Campos vazios ou com placeholders legados (`XXX`) são higienizados** por `LaudoParserService.resolverTextoLaudo` para `"Não informado"` (ou `"Sem observações"` nos comentários tanatológicos), e `NÃO SOLICITADO` permanece na seção 5 legada.
 15. **Os três itálicos do laudo saem em Helvetica Oblique**, não em Roboto (§4). São eles: os campos dinâmicos dos achados (8,5 pt), o rótulo `Causa #n:` (10 pt) e o texto legal da certificação (6,5 pt). Se o web usar `font-style: italic` na Roboto, essas linhas ficam *parecidas* mas não idênticas — e, se o app depois embutir uma Roboto Itálica, o web precisa acompanhar.
 
 ---

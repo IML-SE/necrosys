@@ -18,6 +18,7 @@ import 'package:croqui_forense_mvp/data/models/exames/amostra_genetica_model.dar
 import 'package:croqui_forense_mvp/data/models/exames/frasco_anatomo_model.dart';
 import 'package:croqui_forense_mvp/presentation/utils/achado_formatter.dart';
 import 'package:croqui_forense_mvp/core/utils/protocol_formatter.dart';
+import 'package:croqui_forense_mvp/domain/services/laudo_parser_service.dart';
 
 import 'pdf_constants.dart';
 import 'pdf_helpers.dart';
@@ -217,9 +218,7 @@ class PdfService {
             pw.SizedBox(height: 15),
             PdfHelpers.buildSectionTitle("1. HISTÓRICO"),
             PdfHelpers.buildParagrafoComRecuo(
-              payload.caso.dadosLaudo.identificacao.historico.isNotEmpty == true
-                  ? payload.caso.dadosLaudo.identificacao.historico
-                  : "XXX",
+              LaudoParserService.resolverHistoricoCaso(payload.caso),
             ),
             pw.SizedBox(height: 15),
             PdfHelpers.buildSectionTitle("2. IDENTIFICAÇÃO"),
@@ -263,17 +262,16 @@ class PdfService {
             pw.SizedBox(height: 15),
             PdfHelpers.buildSectionTitle("8. COMENTÁRIO MÉDICO FORENSE"),
             PdfHelpers.buildParagrafoComRecuo(
-              (payload.caso.dadosLaudo.conclusao.discussao.isNotEmpty == true)
-                  ? payload.caso.dadosLaudo.conclusao.discussao
-                  : "XXX",
+              LaudoParserService.resolverTextoLaudo(
+                payload.caso.dadosLaudo.conclusao.discussao,
+              ),
             ),
             pw.SizedBox(height: 15),
             PdfHelpers.buildSectionTitle("9. CONCLUSÃO"),
             PdfHelpers.buildParagrafoComRecuo(
-              (payload.caso.dadosLaudo.conclusao.conclusaoTexto.isNotEmpty ==
-                      true)
-                  ? payload.caso.dadosLaudo.conclusao.conclusaoTexto
-                  : "XXX",
+              LaudoParserService.resolverTextoLaudo(
+                payload.caso.dadosLaudo.conclusao.conclusaoTexto,
+              ),
             ),
             pw.SizedBox(height: 10),
             PdfHelpers.buildParagrafoComRecuo(PdfConstants.encerramentoPadrao),
@@ -302,11 +300,7 @@ class PdfService {
       children: [
         PdfHelpers.buildLinhaDetalhe(
           "Laudo Pericial Cadavérico nº CD",
-          caso.numeroLaudoExterno != null && caso.numeroLaudoExterno!.isNotEmpty
-              ? formatarRequisicao(caso.numeroLaudoExterno)
-              : (caso.numeroRequisicao.isNotEmpty
-                    ? formatarRequisicao(caso.numeroRequisicao)
-                    : 'XXX'),
+          LaudoParserService.resolverNumeroLaudoCd(caso),
         ),
         if (caso.numeroRequisicao.isNotEmpty)
           PdfHelpers.buildLinhaDetalhe(
@@ -315,23 +309,23 @@ class PdfService {
           ),
         PdfHelpers.buildLinhaDetalhe(
           "Boletim de Ocorrência (B.O.):",
-          caso.numeroBo.isNotEmpty ? caso.numeroBo : 'XXX',
+          LaudoParserService.resolverTextoLaudo(caso.numeroBo),
         ),
         PdfHelpers.buildLinhaDetalhe(
           "PIC:",
-          caso.numeroPic.isNotEmpty ? caso.numeroPic : 'XXX',
+          LaudoParserService.resolverTextoLaudo(caso.numeroPic),
         ),
         PdfHelpers.buildLinhaDetalhe(
           "Requisitante: Delegado (a)",
-          caso.requisitante.isNotEmpty ? caso.requisitante : 'XXX',
+          LaudoParserService.resolverTextoLaudo(caso.requisitante),
         ),
         PdfHelpers.buildLinhaDetalhe(
           "Destino:",
-          caso.destino.isNotEmpty ? caso.destino : 'XXX',
+          LaudoParserService.resolverTextoLaudo(caso.destino),
         ),
         PdfHelpers.buildLinhaDetalhe(
           "Nome da vítima:",
-          caso.nomeVitima.isNotEmpty ? caso.nomeVitima : 'XXX',
+          LaudoParserService.resolverTextoLaudo(caso.nomeVitima),
           bold: true,
         ),
         if (caso.atnsIds.isNotEmpty)
@@ -392,7 +386,10 @@ class PdfService {
           style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
         ),
         PdfHelpers.buildParagrafoComRecuo(
-          id.vestes.isNotEmpty == true ? id.vestes : "XXX",
+          LaudoParserService.resolverTextoLaudo(
+            id.vestes,
+            padrao: 'Não informado.',
+          ),
         ),
         pw.SizedBox(height: 5),
 
@@ -401,7 +398,7 @@ class PdfService {
           style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
         ),
         PdfHelpers.buildParagrafoComRecuo(
-          "Cadáver do sexo XXX, raça XXX, estado nutricional XXX, e idade aparente de XX anos.",
+          LaudoParserService.resolverCaracteristicasCaso(caso),
         ),
         pw.SizedBox(height: 5),
 
@@ -421,23 +418,20 @@ class PdfService {
               pw.SizedBox(height: 3),
               PdfHelpers.buildItemComLabel(
                 "A) IMEDIATOS: ",
-                carac.tanatoImediato.isNotEmpty == true
-                    ? carac.tanatoImediato
-                    : 'XXX',
+                LaudoParserService.resolverTextoLaudo(carac.tanatoImediato),
               ),
               pw.SizedBox(height: 3),
               PdfHelpers.buildItemComLabel(
                 "B) CONSECUTIVOS: ",
-                carac.tanatoConsecutivo.isNotEmpty == true
-                    ? carac.tanatoConsecutivo
-                    : 'XXX',
+                LaudoParserService.resolverTextoLaudo(carac.tanatoConsecutivo),
               ),
               pw.SizedBox(height: 3),
               PdfHelpers.buildItemComLabel(
                 "COMENTARIOS ADICIONAIS: ",
-                carac.tanatoObservacao.isNotEmpty == true
-                    ? carac.tanatoObservacao
-                    : 'XXX',
+                LaudoParserService.resolverTextoLaudo(
+                  carac.tanatoObservacao,
+                  padrao: 'Sem observações',
+                ),
               ),
             ],
           ),
@@ -1033,11 +1027,11 @@ class PdfService {
       final causasList = caso.causaMorte!;
       for (int i = 0; i < causasList.length; i++) {
         final cm = causasList[i];
-        final imediata = cm.imediata.isNotEmpty == true ? cm.imediata : 'XXX';
-        final devidoA = cm.devidoA.isNotEmpty == true ? cm.devidoA : 'XXX';
-        final consequencia = cm.consequencia.isNotEmpty == true
-            ? cm.consequencia
-            : 'XXX';
+        final imediata = LaudoParserService.resolverTextoLaudo(cm.imediata);
+        final devidoA = LaudoParserService.resolverTextoLaudo(cm.devidoA);
+        final consequencia = LaudoParserService.resolverTextoLaudo(
+          cm.consequencia,
+        );
 
         causasWidgets.add(
           pw.Padding(
@@ -1073,7 +1067,7 @@ class PdfService {
     } else {
       causasWidgets.add(
         pw.Text(
-          "R: ${q.quesito2Causa.isNotEmpty == true ? q.quesito2Causa : 'XXX'}",
+          "R: ${LaudoParserService.resolverTextoLaudo(q.quesito2Causa)}",
           style: const pw.TextStyle(fontSize: 10),
         ),
       );
@@ -1087,7 +1081,7 @@ class PdfService {
           style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
         ),
         pw.Text(
-          "R: ${q.quesito1Morte.isNotEmpty == true ? q.quesito1Morte : 'XXX'}",
+          "R: ${LaudoParserService.resolverTextoLaudo(q.quesito1Morte)}",
           style: const pw.TextStyle(fontSize: 10),
         ),
         pw.SizedBox(height: 8),
@@ -1102,7 +1096,7 @@ class PdfService {
           style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
         ),
         pw.Text(
-          "R: ${q.quesito3Instrumento.isNotEmpty == true ? q.quesito3Instrumento : 'XXX'}",
+          "R: ${LaudoParserService.resolverTextoLaudo(q.quesito3Instrumento)}",
           style: const pw.TextStyle(fontSize: 10),
         ),
         pw.SizedBox(height: 8),
@@ -1111,7 +1105,7 @@ class PdfService {
           style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
         ),
         pw.Text(
-          "R: ${q.quesito4Meio.isNotEmpty == true ? q.quesito4Meio : 'XXX'}",
+          "R: ${LaudoParserService.resolverTextoLaudo(q.quesito4Meio)}",
           style: const pw.TextStyle(fontSize: 10),
         ),
       ],
