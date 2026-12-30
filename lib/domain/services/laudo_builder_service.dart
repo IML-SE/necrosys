@@ -6,6 +6,7 @@ import 'package:croqui_forense_mvp/data/models/exame_solicitado_model.dart';
 import 'package:croqui_forense_mvp/data/models/exames/exame_solicitado_model.dart'
     as em;
 import 'package:croqui_forense_mvp/core/utils/protocol_formatter.dart';
+import 'package:croqui_forense_mvp/domain/services/laudo_parser_service.dart';
 import 'package:croqui_forense_mvp/presentation/utils/achado_formatter.dart';
 import 'package:croqui_forense_mvp/domain/models/laudo_documento/laudo_bloco.dart';
 import 'package:croqui_forense_mvp/domain/models/laudo_documento/laudo_secao.dart';
@@ -155,13 +156,7 @@ class LaudoBuilderService {
     final blocos = <LaudoBloco>[
       LaudoItemBloco(
         label: 'Laudo Pericial Cadavérico nº CD',
-        valor:
-            caso.numeroLaudoExterno != null &&
-                caso.numeroLaudoExterno!.isNotEmpty
-            ? formatarRequisicao(caso.numeroLaudoExterno)
-            : (caso.numeroRequisicao.isNotEmpty
-                  ? formatarRequisicao(caso.numeroRequisicao)
-                  : 'XXX'),
+        valor: LaudoParserService.resolverNumeroLaudoCd(caso),
       ),
       if (caso.numeroRequisicao.isNotEmpty)
         LaudoItemBloco(
@@ -170,15 +165,15 @@ class LaudoBuilderService {
         ),
       LaudoItemBloco(
         label: 'Requisitante: Delegado (a)',
-        valor: caso.requisitante.isNotEmpty ? caso.requisitante : 'XXX',
+        valor: LaudoParserService.resolverTextoLaudo(caso.requisitante),
       ),
       LaudoItemBloco(
         label: 'Destino:',
-        valor: caso.destino.isNotEmpty ? caso.destino : 'XXX',
+        valor: LaudoParserService.resolverTextoLaudo(caso.destino),
       ),
       LaudoItemBloco(
         label: 'Nome da vítima:',
-        valor: caso.nomeVitima.isNotEmpty ? caso.nomeVitima : 'XXX',
+        valor: LaudoParserService.resolverTextoLaudo(caso.nomeVitima),
       ),
     ];
 
@@ -221,11 +216,14 @@ class LaudoBuilderService {
   }
 
   LaudoSecao _buildSecaoHistorico(Caso caso) {
-    final hist = caso.dadosLaudo.identificacao.historico;
     return LaudoSecao(
       id: 'historico',
       titulo: '1. HISTÓRICO',
-      blocos: [LaudoParagrafoBloco(texto: hist.isNotEmpty ? hist : 'XXX')],
+      blocos: [
+        LaudoParagrafoBloco(
+          texto: LaudoParserService.resolverHistoricoCaso(caso),
+        ),
+      ],
     );
   }
 
@@ -234,14 +232,18 @@ class LaudoBuilderService {
     final carac = caso.dadosLaudo.caracteristicas;
     final blocos = <LaudoBloco>[
       const LaudoTituloBloco(texto: 'I) Vestes:', nivel: 2),
-      LaudoParagrafoBloco(texto: id.vestes.isNotEmpty ? id.vestes : 'XXX'),
+      LaudoParagrafoBloco(
+        texto: LaudoParserService.resolverTextoLaudo(
+          id.vestes,
+          padrao: 'Não informado.',
+        ),
+      ),
       const LaudoTituloBloco(
         texto: 'II) Características de identificação:',
         nivel: 2,
       ),
-      const LaudoParagrafoBloco(
-        texto:
-            'Cadáver do sexo XXX, raça XXX, estado nutricional XXX, e idade aparente de XX anos.',
+      LaudoParagrafoBloco(
+        texto: LaudoParserService.resolverCaracteristicasCaso(caso),
       ),
       const LaudoTituloBloco(texto: 'III) Dados tanatológicos:', nivel: 2),
       const LaudoParagrafoBloco(
@@ -250,19 +252,18 @@ class LaudoBuilderService {
       ),
       LaudoItemBloco(
         label: 'A) IMEDIATOS: ',
-        valor: carac.tanatoImediato.isNotEmpty ? carac.tanatoImediato : 'XXX',
+        valor: LaudoParserService.resolverTextoLaudo(carac.tanatoImediato),
       ),
       LaudoItemBloco(
         label: 'B) CONSECUTIVOS: ',
-        valor: carac.tanatoConsecutivo.isNotEmpty
-            ? carac.tanatoConsecutivo
-            : 'XXX',
+        valor: LaudoParserService.resolverTextoLaudo(carac.tanatoConsecutivo),
       ),
       LaudoItemBloco(
         label: 'COMENTARIOS ADICIONAIS: ',
-        valor: carac.tanatoObservacao.isNotEmpty
-            ? carac.tanatoObservacao
-            : 'XXX',
+        valor: LaudoParserService.resolverTextoLaudo(
+          carac.tanatoObservacao,
+          padrao: 'Sem observações',
+        ),
       ),
     ];
 
@@ -485,21 +486,25 @@ class LaudoBuilderService {
   }
 
   LaudoSecao _buildSecaoComentario(Caso caso) {
-    final disc = caso.dadosLaudo.conclusao.discussao;
+    final disc = LaudoParserService.resolverTextoLaudo(
+      caso.dadosLaudo.conclusao.discussao,
+    );
     return LaudoSecao(
       id: 'comentario',
       titulo: '8. COMENTÁRIO MÉDICO FORENSE',
-      blocos: [LaudoParagrafoBloco(texto: disc.isNotEmpty ? disc : 'XXX')],
+      blocos: [LaudoParagrafoBloco(texto: disc)],
     );
   }
 
   LaudoSecao _buildSecaoConclusao(Caso caso) {
-    final conc = caso.dadosLaudo.conclusao.conclusaoTexto;
+    final conc = LaudoParserService.resolverTextoLaudo(
+      caso.dadosLaudo.conclusao.conclusaoTexto,
+    );
     return LaudoSecao(
       id: 'conclusao',
       titulo: '9. CONCLUSÃO',
       blocos: [
-        LaudoParagrafoBloco(texto: conc.isNotEmpty ? conc : 'XXX'),
+        LaudoParagrafoBloco(texto: conc),
         const LaudoParagrafoBloco(texto: PdfConstants.encerramentoPadrao),
       ],
     );
@@ -521,11 +526,11 @@ class LaudoBuilderService {
       for (int i = 0; i < causasList.length; i++) {
         final cm = causasList[i];
         final prefixo = causasList.length > 1 ? 'Causa #${i + 1} - ' : '';
-        final imediata = cm.imediata.isNotEmpty ? cm.imediata : 'XXX';
-        final devidoA = cm.devidoA.isNotEmpty ? cm.devidoA : 'XXX';
-        final consequencia = cm.consequencia.isNotEmpty
-            ? cm.consequencia
-            : 'XXX';
+        final imediata = LaudoParserService.resolverTextoLaudo(cm.imediata);
+        final devidoA = LaudoParserService.resolverTextoLaudo(cm.devidoA);
+        final consequencia = LaudoParserService.resolverTextoLaudo(
+          cm.consequencia,
+        );
         blocos.add(
           LaudoItemBloco(
             label: '2º) Qual a causa da morte? ($prefixo)',
@@ -538,7 +543,7 @@ class LaudoBuilderService {
       blocos.add(
         LaudoItemBloco(
           label: '2º) Qual a causa da morte? ',
-          valor: q.quesito2Causa.isNotEmpty ? q.quesito2Causa : 'XXX',
+          valor: LaudoParserService.resolverTextoLaudo(q.quesito2Causa),
         ),
       );
     }
@@ -546,12 +551,12 @@ class LaudoBuilderService {
     blocos.addAll([
       LaudoItemBloco(
         label: '3º) Qual o instrumento ou meio que produziu a morte? ',
-        valor: q.quesito3Instrumento.isNotEmpty ? q.quesito3Instrumento : 'XXX',
+        valor: LaudoParserService.resolverTextoLaudo(q.quesito3Instrumento),
       ),
       LaudoItemBloco(
         label:
             '4º) Foi produzida por meio de veneno, fogo, explosivo, asfixia ou tortura? ',
-        valor: q.quesito4Meio.isNotEmpty ? q.quesito4Meio : 'XXX',
+        valor: LaudoParserService.resolverTextoLaudo(q.quesito4Meio),
       ),
     ]);
 

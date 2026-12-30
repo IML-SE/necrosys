@@ -105,25 +105,18 @@ class _CroquiViewState extends State<_CroquiView> with WidgetsBindingObserver {
               final cd = (c.casoAtual.numeroLaudoExterno ?? '').trim();
               final req = c.casoAtual.numeroRequisicao.trim();
 
-              final String identificador = pic.isNotEmpty
-                  ? (cd.isNotEmpty
-                        ? 'PIC $pic / CD ${formatarRequisicao(cd)}'
-                        : 'PIC $pic')
-                  : (cd.isNotEmpty
-                        ? 'CD ${formatarRequisicao(cd)}'
-                        : (req.isNotEmpty
-                              ? 'Req ${formatarRequisicao(req)}'
-                              : 'Novo Caso'));
+              final String tituloExame = pic.isNotEmpty
+                  ? 'Exame Corporal - PIC $pic'
+                  : (cd.isEmpty && req.isEmpty
+                        ? 'Exame Corporal - Novo Caso'
+                        : 'Exame Corporal');
 
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      Text(
-                        "Exame Corporal - $identificador",
-                        style: const TextStyle(fontSize: 16),
-                      ),
+                      Text(tituloExame, style: const TextStyle(fontSize: 16)),
                       if (c.isReadOnly)
                         Container(
                           margin: const EdgeInsets.only(left: 8),
@@ -276,21 +269,79 @@ class _CroquiViewState extends State<_CroquiView> with WidgetsBindingObserver {
               ],
             ),
           ],
-          bottom: const TabBar(
-            isScrollable: true,
-            labelColor: Colors.white,
-            unselectedLabelColor: Colors.white60,
-            indicatorColor: Colors.amber,
-            tabs: [
-              Tab(text: "Frontal / Dorsal"),
-              Tab(text: "Lateral Dir. / Esq."),
-              Tab(text: "Tronco Dir. / Esq."),
-              Tab(text: "Períneo"),
-              Tab(text: "Face Dir. / Esq."),
-              Tab(text: "Exames", icon: Icon(Icons.science, size: 16)),
-              Tab(text: "Balística", icon: Icon(Icons.gps_fixed, size: 16)),
-              Tab(text: "Dados", icon: Icon(Icons.description, size: 16)),
-            ],
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(50),
+            child: Builder(
+              builder: (tabContext) {
+                final tabController = DefaultTabController.of(tabContext);
+                return AnimatedBuilder(
+                  animation: tabController,
+                  builder: (context, _) {
+                    final idx = tabController.index;
+                    return TabBar(
+                      isScrollable: true,
+                      labelColor: Colors.indigo.shade900,
+                      unselectedLabelColor: Colors.white,
+                      indicatorColor: idx >= 5
+                          ? Colors.amber.shade400
+                          : Colors.white,
+                      indicatorWeight: 3.0,
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                      tabs: [
+                        _buildStyledTab(
+                          icon: Icons.accessibility_new,
+                          label: 'Frontal / Dorsal',
+                          isSelected: idx == 0,
+                          isDadosGroup: false,
+                        ),
+                        _buildStyledTab(
+                          icon: Icons.swap_horiz,
+                          label: 'Lateral Dir. / Esq.',
+                          isSelected: idx == 1,
+                          isDadosGroup: false,
+                        ),
+                        _buildStyledTab(
+                          icon: Icons.person_outline,
+                          label: 'Tronco Dir. / Esq.',
+                          isSelected: idx == 2,
+                          isDadosGroup: false,
+                        ),
+                        _buildStyledTab(
+                          icon: Icons.wc,
+                          label: 'Períneo',
+                          isSelected: idx == 3,
+                          isDadosGroup: false,
+                        ),
+                        _buildStyledTab(
+                          icon: Icons.face_retouching_natural,
+                          label: 'Face Dir. / Esq.',
+                          isSelected: idx == 4,
+                          isDadosGroup: false,
+                        ),
+                        _buildStyledTab(
+                          icon: Icons.science,
+                          label: 'Exames',
+                          isSelected: idx == 5,
+                          isDadosGroup: true,
+                        ),
+                        _buildStyledTab(
+                          icon: Icons.gps_fixed,
+                          label: 'Balística',
+                          isSelected: idx == 6,
+                          isDadosGroup: true,
+                        ),
+                        _buildStyledTab(
+                          icon: Icons.description,
+                          label: 'Dados',
+                          isSelected: idx == 7,
+                          isDadosGroup: true,
+                        ),
+                      ],
+                    );
+                  },
+                );
+              },
+            ),
           ),
         ),
         body: SafeArea(
@@ -432,6 +483,53 @@ class _CroquiViewState extends State<_CroquiView> with WidgetsBindingObserver {
     CroquiController controller,
   ) async {
     await controller.exportarCasoDocx(context);
+  }
+
+  /// Constrói um item de aba institucional diferenciando Diagramas (Croquis) de Formulários (Dados/Laudo).
+  Tab _buildStyledTab({
+    required IconData icon,
+    required String label,
+    required bool isSelected,
+    required bool isDadosGroup,
+  }) {
+    final Color bgColor = isSelected
+        ? Colors.white
+        : (isDadosGroup ? const Color(0xFF283593) : Colors.indigo.shade700);
+    final Color borderColor = isSelected
+        ? (isDadosGroup ? Colors.amber.shade600 : Colors.white)
+        : (isDadosGroup ? Colors.amber.shade300 : Colors.indigo.shade400);
+    final Color textColor = isSelected ? Colors.indigo.shade900 : Colors.white;
+    final Color iconColor = isSelected
+        ? (isDadosGroup ? Colors.amber.shade800 : Colors.indigo.shade900)
+        : (isDadosGroup ? Colors.amber.shade200 : Colors.white);
+
+    return Tab(
+      height: 46,
+      child: Container(
+        height: 40,
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: borderColor, width: isSelected ? 1.5 : 1.0),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 17, color: iconColor),
+            const SizedBox(width: 7),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13.5,
+                color: textColor,
+                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _showOperationResult(

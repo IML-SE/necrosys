@@ -1,4 +1,5 @@
 import 'package:pdf/widgets.dart' as pw;
+import 'package:croqui_forense_mvp/domain/services/laudo_parser_service.dart';
 
 /// Funções auxiliares para a "Padronização Visual e Tipográfica Oficial do IML".
 ///
@@ -160,7 +161,7 @@ class PdfHelpers {
                 ],
               ),
               pw.Text(
-                "Laudo Cadavérico nº PIC ${numLaudo ?? 'XXXX'}",
+                "Laudo Cadavérico nº PIC ${LaudoParserService.resolverTextoLaudo(numLaudo)}",
                 style: pw.TextStyle(
                   fontSize: 8,
                   fontWeight: pw.FontWeight.bold,

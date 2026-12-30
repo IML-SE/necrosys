@@ -42,105 +42,108 @@ class EvidenciaFotoCard extends StatelessWidget {
 
     final temDescricao = descricao != null && descricao!.isNotEmpty;
 
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: SizedBox(
-        width: width,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: ImageResolver.buildImage(
-                      path,
-                      evidenciaUuid: evidenciaUuid,
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                  if (!readOnly && onDelete != null)
-                    Positioned(
-                      right: 4,
-                      top: 4,
-                      child: CircleAvatar(
-                        radius: 12,
-                        backgroundColor: Colors.black.withValues(alpha: 0.6),
-                        child: IconButton(
-                          padding: EdgeInsets.zero,
-                          icon: const Icon(
-                            Icons.close,
-                            size: 14,
-                            color: Colors.white,
-                          ),
-                          onPressed: onDelete,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            InkWell(
-              onTap: () => _abrirModalLegenda(context),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 10,
-                ),
-                color: Colors.white,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.center,
+    return RepaintBoundary(
+      child: Card(
+        clipBehavior: Clip.antiAlias,
+        elevation: 2,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        child: SizedBox(
+          width: width,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: Stack(
                   children: [
-                    if (!temDescricao) ...[
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            readOnly ? Icons.visibility : Icons.edit,
-                            size: 14,
-                            color: Colors.indigo,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            readOnly ? "Sem legenda" : "Adicionar Legenda",
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Colors.indigo,
-                              fontWeight: FontWeight.w600,
+                    Positioned.fill(
+                      child: ImageResolver.buildImage(
+                        path,
+                        evidenciaUuid: evidenciaUuid,
+                        fit: BoxFit.cover,
+                        cacheWidth: 360,
+                      ),
+                    ),
+                    if (!readOnly && onDelete != null)
+                      Positioned(
+                        right: 4,
+                        top: 4,
+                        child: CircleAvatar(
+                          radius: 12,
+                          backgroundColor: Colors.black.withValues(alpha: 0.6),
+                          child: IconButton(
+                            padding: EdgeInsets.zero,
+                            icon: const Icon(
+                              Icons.close,
+                              size: 14,
+                              color: Colors.white,
                             ),
+                            onPressed: onDelete,
                           ),
-                        ],
-                      ),
-                    ] else ...[
-                      Text(
-                        descricao!,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Colors.black87,
                         ),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        readOnly ? "Clique para ver" : "Clique para editar",
-                        style: const TextStyle(
-                          fontSize: 9,
-                          color: Colors.grey,
-                          fontStyle: FontStyle.italic,
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),
-            ),
-          ],
+              InkWell(
+                onTap: () => _abrirModalLegenda(context),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 10,
+                  ),
+                  color: Colors.white,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      if (!temDescricao) ...[
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              readOnly ? Icons.visibility : Icons.edit,
+                              size: 14,
+                              color: Colors.indigo,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              readOnly ? "Sem legenda" : "Adicionar Legenda",
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Colors.indigo,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ] else ...[
+                        Text(
+                          descricao!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Colors.black87,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          readOnly ? "Clique para ver" : "Clique para editar",
+                          style: const TextStyle(
+                            fontSize: 9,
+                            color: Colors.grey,
+                            fontStyle: FontStyle.italic,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

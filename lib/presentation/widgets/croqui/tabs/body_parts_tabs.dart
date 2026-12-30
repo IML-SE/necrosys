@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:croqui_forense_mvp/presentation/pages/controllers/croqui_controller.dart';
+import 'package:croqui_forense_mvp/core/enums/sexo_biologico.dart';
 import 'package:croqui_forense_mvp/core/constants/front_body_data.dart';
 import 'package:croqui_forense_mvp/core/constants/back_body_data.dart';
 import 'package:croqui_forense_mvp/core/constants/lateral_right_data.dart'
@@ -368,18 +369,56 @@ class _PerineoTabContentState extends State<PerineoTabContent> {
   late Map<int, String> _activeColors;
   late Map<String, BodyPartDefinition> _activeDefs;
 
+  static String _resolvePerineoSexo(String rawSexo) {
+    final parsed = SexoBiologico.fromString(rawSexo);
+    return parsed == SexoBiologico.feminino
+        ? SexoBiologico.feminino.label
+        : SexoBiologico.masculino.label;
+  }
+
   @override
   void initState() {
     super.initState();
-    _currentSexo = widget.controller.sexoDoExaminado;
-    if (_currentSexo != 'Feminino' && _currentSexo != 'Masculino') {
-      _currentSexo = 'Masculino';
-    }
+    _currentSexo = _resolvePerineoSexo(widget.controller.sexoDoExaminado);
     _recomputeMaps();
+    widget.controller.addListener(_onControllerChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant PerineoTabContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+      _syncSexoFromController();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
+    super.dispose();
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    _syncSexoFromController();
+  }
+
+  void _syncSexoFromController() {
+    final sexoController = _resolvePerineoSexo(
+      widget.controller.sexoDoExaminado,
+    );
+    if (sexoController != _currentSexo) {
+      setState(() {
+        _currentSexo = sexoController;
+        _recomputeMaps();
+      });
+    }
   }
 
   void _recomputeMaps() {
-    final isMale = !_currentSexo.toLowerCase().startsWith('f');
+    final isMale = _currentSexo == 'Masculino';
     _activeColors = Map<int, String>.fromEntries(
       perineal.kColorToIdPerinealMap.entries.where(
         (e) => e.value.startsWith(isMale ? 'male_' : 'female_'),
@@ -393,22 +432,18 @@ class _PerineoTabContentState extends State<PerineoTabContent> {
   }
 
   void _onSexoChanged(String novoSexo) {
-    if (widget.controller.isReadOnly || _currentSexo == novoSexo) return;
+    final normalized = _resolvePerineoSexo(novoSexo);
+    if (widget.controller.isReadOnly || _currentSexo == normalized) return;
     setState(() {
-      _currentSexo = novoSexo;
+      _currentSexo = normalized;
       _recomputeMaps();
     });
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        widget.controller.alterarSexoExaminado(context, novoSexo);
-      }
-    });
+    widget.controller.alterarSexoExaminado(context, normalized);
   }
 
   @override
   Widget build(BuildContext context) {
-    final isMale = !_currentSexo.toLowerCase().startsWith('f');
+    final isMale = _currentSexo == 'Masculino';
 
     return Column(
       children: [
@@ -453,18 +488,21 @@ class _PerineoTabContentState extends State<PerineoTabContent> {
         ),
         const Divider(height: 1),
         Expanded(
-          child: widget.buildCroquiTab(
-            context,
-            widget.controller,
-            'perineal',
-            isMale
-                ? 'assets/images/perineo_masculino.svg'
-                : 'assets/images/perineo_feminino.svg',
-            isMale
-                ? 'assets/images/perineo_masculino.png'
-                : 'assets/images/perineo_feminino.png',
-            _activeColors,
-            _activeDefs,
+          child: KeyedSubtree(
+            key: ValueKey('perineo_$_currentSexo'),
+            child: widget.buildCroquiTab(
+              context,
+              widget.controller,
+              'perineal',
+              isMale
+                  ? 'assets/images/perineo_masculino.svg'
+                  : 'assets/images/perineo_feminino.svg',
+              isMale
+                  ? 'assets/images/perineo_masculino.png'
+                  : 'assets/images/perineo_feminino.png',
+              _activeColors,
+              _activeDefs,
+            ),
           ),
         ),
       ],

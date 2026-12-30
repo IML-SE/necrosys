@@ -1,19 +1,27 @@
 import 'package:flutter/material.dart';
 
-import 'package:croqui_forense_mvp/data/models/caso_model.dart';
-import 'package:croqui_forense_mvp/data/models/dados_laudo_model.dart';
-import 'package:croqui_forense_mvp/data/models/atn_model.dart';
-import 'package:croqui_forense_mvp/data/models/causa_morte_model.dart';
 import 'package:croqui_forense_mvp/core/utils/protocol_formatter.dart';
+import 'package:croqui_forense_mvp/data/models/atn_model.dart';
+import 'package:croqui_forense_mvp/data/models/caso_model.dart';
+import 'package:croqui_forense_mvp/data/models/causa_morte_model.dart';
+import 'package:croqui_forense_mvp/data/models/dados_laudo_model.dart';
+import 'package:croqui_forense_mvp/domain/services/laudo_parser_service.dart';
+import 'package:croqui_forense_mvp/presentation/pages/controllers/laudo_lacunas_controller.dart';
 import 'package:croqui_forense_mvp/presentation/providers/auth_provider.dart';
 
 /// Agrupa os [TextEditingController]s correspondentes a uma cadeia de causa mortis
 /// forense (imediata, devida a e consequência de).
 class CausaMorteControllers {
+  /// Controlador da causa imediata da morte.
   final TextEditingController imediataCtrl;
+
+  /// Controlador da causa intermediária (devida a).
   final TextEditingController devidoACtrl;
+
+  /// Controlador da causa básica (consequência de).
   final TextEditingController consequenciaCtrl;
 
+  /// Inicializa os controladores de uma linha de cadeia causal do óbito.
   CausaMorteControllers({
     String imediata = '',
     String devidoA = '',
@@ -22,6 +30,7 @@ class CausaMorteControllers {
        devidoACtrl = TextEditingController(text: devidoA),
        consequenciaCtrl = TextEditingController(text: consequencia);
 
+  /// Libera os controladores da cadeia causal.
   void dispose() {
     imediataCtrl.dispose();
     devidoACtrl.dispose();
@@ -33,42 +42,85 @@ class CausaMorteControllers {
 ///
 /// **Atenção: roda na UI thread.**
 ///
-/// Centraliza a alocação, escuta e liberação de recursos de todos os 22 controladores de texto
-/// do exame físico e dos quesitos legais, além de consolidar os dados para o [DadosLaudoModel].
+/// Centraliza a alocação, sincronização de lacunas via [LaudoParserService] e liberação
+/// de todos os controladores de texto do exame físico e dos quesitos legais.
 class CroquiFormCoordinator {
-  // Identificação e Requisição Policial
-  late final TextEditingController numeroLaudoCtrl; // Código Digital (CD)
-  late final TextEditingController numeroRequisicaoCtrl; // Número da Requisição
+  /// Controlador do Código Digital (CD).
+  late final TextEditingController numeroLaudoCtrl;
+
+  /// Controlador do Número da Requisição pericial.
+  late final TextEditingController numeroRequisicaoCtrl;
+
+  /// Controlador do Boletim de Ocorrência (B.O.).
   late final TextEditingController boCtrl;
+
+  /// Controlador do número do PIC.
   late final TextEditingController picCtrl;
+
+  /// Controlador da autoridade requisitante.
   late final TextEditingController reqOrigemCtrl;
+
+  /// Controlador da delegacia solicitante.
   late final TextEditingController delegaciaSolicitanteCtrl;
+
+  /// Controlador do órgão de destino do laudo.
   late final TextEditingController reqDestinoCtrl;
+
+  /// Controlador do nome da vítima.
   late final TextEditingController nomeVitimaCtrl;
 
-  // Óbito e Estimativas Tanatológicas
+  /// Controlador do número da Declaração de Óbito (D.O.).
   late final TextEditingController numeroDeclaracaoObitoCtrl;
+
+  /// Controlador da data do óbito.
   late final TextEditingController dataObitoCtrl;
+
+  /// Controlador da hora do óbito.
   late final TextEditingController horaObitoCtrl;
+
+  /// Controlador do tipo de estimativa da hora do óbito.
   late final TextEditingController tipoEstimativaHoraObitoCtrl;
+
+  /// Controlador do sexo biológico estimado.
   late final TextEditingController sexoBiologicoEstimadoCtrl;
+
+  /// Controlador do estado de conservação do corpo.
   late final TextEditingController corpoEstadoCtrl;
+
+  /// Controlador da descrição complementar quando estado do corpo for `'Outros'`.
   late final TextEditingController corpoEstadoOutrosCtrl;
 
-  // Descrição do Cadáver e Tanatologia
-  late final TextEditingController historicoCtrl;
+  /// Coordenador reutilizável das frases com lacunas (Histórico e Características).
+  late final LaudoLacunasController lacunas;
+
+  /// Controlador da descrição das vestes do cadáver.
   late final TextEditingController vestesCtrl;
-  late final TextEditingController caracteristicasCtrl;
+
+  /// Controlador dos sinais tanatológicos imediatos.
   late final TextEditingController tanatoImediatoCtrl;
+
+  /// Controlador dos sinais tanatológicos consecutivos.
   late final TextEditingController tanatoConsecutivoCtrl;
+
+  /// Controlador dos comentários tanatológicos adicionais.
   late final TextEditingController tanatoObservacaoCtrl;
 
-  // Conclusão e Quesitos Oficiais
+  /// Controlador do comentário médico-forense (discussão).
   late final TextEditingController discussaoCtrl;
+
+  /// Controlador da conclusão pericial.
   late final TextEditingController conclusaoCtrl;
+
+  /// Controlador da resposta ao 1º quesito oficial.
   late final TextEditingController quesito1Ctrl;
+
+  /// Lista de controladores das cadeias de causa da morte (2º quesito).
   List<CausaMorteControllers> causasMorteCtrls = [];
+
+  /// Controlador da resposta ao 3º quesito oficial (instrumento/meio).
   late final TextEditingController quesito3Ctrl;
+
+  /// Controlador da resposta ao 4º quesito oficial (qualificadoras).
   late final TextEditingController quesito4Ctrl;
 
   /// Inicializa todos os controladores de texto com os valores persistidos em [caso].
@@ -85,7 +137,9 @@ class CroquiFormCoordinator {
     numeroRequisicaoCtrl = TextEditingController(
       text: formatarRequisicao(caso.numeroRequisicao),
     );
-    boCtrl = TextEditingController(text: caso.numeroBo);
+    boCtrl = TextEditingController(
+      text: LaudoParserService.limparPlaceholder(caso.numeroBo),
+    );
     picCtrl = TextEditingController(text: caso.numeroPic);
     reqOrigemCtrl = TextEditingController(text: caso.requisitante);
     delegaciaSolicitanteCtrl = TextEditingController(
@@ -102,44 +156,47 @@ class CroquiFormCoordinator {
     tipoEstimativaHoraObitoCtrl = TextEditingController(
       text: caso.tipoEstimativaHoraObito ?? '',
     );
+
     sexoBiologicoEstimadoCtrl = TextEditingController(
-      text: caso.sexoBiologicoEstimado ?? '',
+      text: LaudoParserService.normalizarSexo(caso.sexoBiologicoEstimado),
     );
     corpoEstadoCtrl = TextEditingController(text: caso.corpoEstado ?? '');
     corpoEstadoOutrosCtrl = TextEditingController(
       text: caso.corpoEstadoOutros ?? '',
     );
 
-    historicoCtrl = TextEditingController(
-      text: dados.identificacao.historico.isNotEmpty
-          ? dados.identificacao.historico
-          : "Consta em Boletim de Ocorrência de número ${caso.numeroBo} que às XX horas do dia XX de XXX do corrente ano. O fato descrito teria ocorrido na localidade conhecida como XXX.",
-    );
-
     vestesCtrl = TextEditingController(
-      text: dados.identificacao.vestes.isNotEmpty
+      text:
+          LaudoParserService.limparPlaceholder(
+            dados.identificacao.vestes,
+          ).isNotEmpty
           ? dados.identificacao.vestes
           : 'Despido no momento da necrópsia.',
     );
-    caracteristicasCtrl = TextEditingController(
-      text: dados.caracteristicas.identificacao.isNotEmpty
-          ? dados.caracteristicas.identificacao
-          : 'Cadáver do sexo XXX, raça XXX, estado nutricional XXX, e idade aparente de XX anos.',
+
+    lacunas = LaudoLacunasController(
+      boCtrl: boCtrl,
+      sexoCtrl: sexoBiologicoEstimadoCtrl,
+      historicoInicial: dados.identificacao.historico,
+      caracteristicasInicial: dados.caracteristicas.identificacao,
+      sexoCasoFallback: caso.sexoBiologicoEstimado,
+      sexoIdentificacaoFallback: dados.identificacao.sexo,
     );
+
     tanatoImediatoCtrl = TextEditingController(
-      text: dados.caracteristicas.tanatoImediato.isNotEmpty
-          ? dados.caracteristicas.tanatoImediato
-          : 'XXX',
+      text: LaudoParserService.limparPlaceholder(
+        dados.caracteristicas.tanatoImediato,
+      ),
     );
     tanatoConsecutivoCtrl = TextEditingController(
-      text: dados.caracteristicas.tanatoConsecutivo.isNotEmpty
-          ? dados.caracteristicas.tanatoConsecutivo
-          : 'XXX',
+      text: LaudoParserService.limparPlaceholder(
+        dados.caracteristicas.tanatoConsecutivo,
+      ),
     );
     tanatoObservacaoCtrl = TextEditingController(
-      text: dados.caracteristicas.tanatoObservacao.isNotEmpty
-          ? dados.caracteristicas.tanatoObservacao
-          : 'XXX',
+      text: LaudoParserService.limparPlaceholder(
+        dados.caracteristicas.tanatoObservacao,
+      ),
     );
 
     discussaoCtrl = TextEditingController(text: dados.conclusao.discussao);
@@ -235,13 +292,13 @@ class CroquiFormCoordinator {
       },
       'identificacao': {
         'vestes': vestesCtrl.text,
-        'historico': historicoCtrl.text,
+        'historico': lacunas.historicoCtrl.text,
         'sexo': sexoBiologicoEstimadoCtrl.text.trim().isNotEmpty
             ? sexoBiologicoEstimadoCtrl.text.trim()
             : casoBase.dadosLaudo.identificacao.sexo,
       },
       'caracteristicas': {
-        'identificacao': caracteristicasCtrl.text,
+        'identificacao': lacunas.caracteristicasCtrl.text,
         'tanato_imediato': tanatoImediatoCtrl.text,
         'tanato_observacao': tanatoObservacaoCtrl.text,
         'tanato_consecutivo': tanatoConsecutivoCtrl.text,
@@ -320,9 +377,8 @@ class CroquiFormCoordinator {
     sexoBiologicoEstimadoCtrl.dispose();
     corpoEstadoCtrl.dispose();
     corpoEstadoOutrosCtrl.dispose();
-    historicoCtrl.dispose();
+    lacunas.dispose();
     vestesCtrl.dispose();
-    caracteristicasCtrl.dispose();
     tanatoImediatoCtrl.dispose();
     tanatoConsecutivoCtrl.dispose();
     tanatoObservacaoCtrl.dispose();

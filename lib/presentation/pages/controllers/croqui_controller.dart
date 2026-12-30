@@ -10,6 +10,7 @@ import 'package:croqui_forense_mvp/data/models/dados_laudo_model.dart';
 import 'package:croqui_forense_mvp/data/models/evidencia_multimidia_model.dart';
 import 'package:croqui_forense_mvp/data/models/exame_solicitado_model.dart';
 import 'package:croqui_forense_mvp/data/models/balistica_model.dart';
+import 'package:croqui_forense_mvp/domain/services/laudo_parser_service.dart';
 import 'package:croqui_forense_mvp/domain/services/achado_service.dart';
 import 'package:croqui_forense_mvp/domain/services/case_service.dart';
 import 'package:croqui_forense_mvp/presentation/providers/auth_provider.dart';
@@ -125,10 +126,31 @@ class CroquiController extends ChangeNotifier {
   TextEditingController get corpoEstadoOutrosCtrl =>
       formCoordinator.corpoEstadoOutrosCtrl;
 
-  TextEditingController get historicoCtrl => formCoordinator.historicoCtrl;
+  TextEditingController get historicoCtrl =>
+      formCoordinator.lacunas.historicoCtrl;
   TextEditingController get vestesCtrl => formCoordinator.vestesCtrl;
   TextEditingController get caracteristicasCtrl =>
-      formCoordinator.caracteristicasCtrl;
+      formCoordinator.lacunas.caracteristicasCtrl;
+
+  /// Alterna o modo de edição do histórico entre modelo de lacunas e texto corrido, agendando auto-save.
+  void setHistoricoModoLivre(bool livre) {
+    formCoordinator.lacunas.setHistoricoModoLivre(livre);
+    sincronizarDadosEmMemoria(null, false);
+    notifyListeners();
+    scheduleAutoSave();
+  }
+
+  /// Alterna o modo de edição das características entre modelo de lacunas e texto corrido, agendando auto-save.
+  ///
+  /// Delega a atualização de `casoAtual` (incluindo `versao` OCC e `atualizadoEm` UTC)
+  /// exclusivamente para [sincronizarDadosEmMemoria].
+  void setCaracteristicasModoLivre(bool livre) {
+    formCoordinator.lacunas.setCaracteristicasModoLivre(livre);
+    sincronizarDadosEmMemoria(null, false);
+    notifyListeners();
+    scheduleAutoSave();
+  }
+
   TextEditingController get tanatoImediatoCtrl =>
       formCoordinator.tanatoImediatoCtrl;
   TextEditingController get tanatoConsecutivoCtrl =>
@@ -171,8 +193,40 @@ class CroquiController extends ChangeNotifier {
            ),
        _isReadOnlyInput = isReadOnly {
     formCoordinator = CroquiFormCoordinator(casoAtual);
+    if (!this.isReadOnly) {
+      _sincronizarEstadoInicialDerivado();
+    }
     _activeCaseLockService?.acquireLock(casoAtual.uuid);
     scheduleMicrotask(() => _loadAchados());
+  }
+
+  /// Sincroniza na memória do [casoAtual] os textos iniciais derivados pelo [formCoordinator].
+  ///
+  /// Exceção intencional de OCC: executa apenas na abertura do caso em memória e não
+  /// incrementa [Caso.versao] nem [Caso.atualizadoEm] para evitar falsos conflitos de
+  /// sincronização antes de qualquer edição efetiva do perito.
+  void _sincronizarEstadoInicialDerivado() {
+    casoAtual = casoAtual.copyWith(
+      sexoBiologicoEstimado:
+          formCoordinator.sexoBiologicoEstimadoCtrl.text.trim().isNotEmpty
+          ? formCoordinator.sexoBiologicoEstimadoCtrl.text.trim()
+          : casoAtual.sexoBiologicoEstimado,
+      dadosLaudo: casoAtual.dadosLaudo.copyWith(
+        identificacao: casoAtual.dadosLaudo.identificacao.copyWith(
+          historico: formCoordinator.lacunas.historicoCtrl.text,
+          vestes: formCoordinator.vestesCtrl.text,
+          sexo: formCoordinator.sexoBiologicoEstimadoCtrl.text.trim().isNotEmpty
+              ? formCoordinator.sexoBiologicoEstimadoCtrl.text.trim()
+              : casoAtual.dadosLaudo.identificacao.sexo,
+        ),
+        caracteristicas: casoAtual.dadosLaudo.caracteristicas.copyWith(
+          identificacao: formCoordinator.lacunas.caracteristicasCtrl.text,
+          tanatoImediato: formCoordinator.tanatoImediatoCtrl.text,
+          tanatoConsecutivo: formCoordinator.tanatoConsecutivoCtrl.text,
+          tanatoObservacao: formCoordinator.tanatoObservacaoCtrl.text,
+        ),
+      ),
+    );
   }
 
   void adicionarCausaMorte() {
@@ -1188,24 +1242,18 @@ class CroquiController extends ChangeNotifier {
     );
     CaracteristicasModel novaCarac = casoAtual.dadosLaudo.caracteristicas;
 
-    String caracteristicas = novaCarac.identificacao;
-    if (caracteristicas.isEmpty ||
-        caracteristicas.toLowerCase().contains('sexo xxx')) {
-      caracteristicas =
-          'Cadáver do sexo ${novoSexo.toLowerCase()}, raça XXX, estado nutricional XXX, e idade aparente de XX anos.';
-    } else if (novoSexo == 'Feminino') {
-      caracteristicas = caracteristicas.replaceAll(
-        RegExp(r'sexo masculino', caseSensitive: false),
-        'sexo feminino',
-      );
-    } else if (novoSexo == 'Masculino') {
-      caracteristicas = caracteristicas.replaceAll(
-        RegExp(r'sexo feminino', caseSensitive: false),
-        'sexo masculino',
-      );
+    if (!formCoordinator.lacunas.caracteristicasModoLivre) {
+      formCoordinator.lacunas.atualizarFraseCaracteristicas();
+      novaCarac = novaCarac.copyWith(identificacao: caracteristicasCtrl.text);
+    } else {
+      final String caracteristicas =
+          LaudoParserService.atualizarSexoEmTextoLivre(
+            novaCarac.identificacao,
+            novoSexo,
+          );
+      novaCarac = novaCarac.copyWith(identificacao: caracteristicas);
+      caracteristicasCtrl.text = caracteristicas;
     }
-    novaCarac = novaCarac.copyWith(identificacao: caracteristicas);
-    caracteristicasCtrl.text = caracteristicas;
 
     final novosDados = casoAtual.dadosLaudo.copyWith(
       identificacao: novaId,
